@@ -7,7 +7,8 @@ include { karyotypeFlag;
           prefixHifi;
           prefixFail;
           prefixStr;
-          prefixCaseHifi } from './lrsFunctions.nf'
+          prefixCaseHifi;
+          pbmm2AlignScript } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -202,17 +203,8 @@ process pbmm2_align_hifi {
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam.bai"), emit: bam
 
     script:
-    """
-    pbmm2 align \
-    --preset HIFI \
-    --sort \
-    --num-threads ${task.cpus} \
-    --bam-index BAI \
-    --sample ${meta.id} \
-    ${params.genomeMmi} \
-    ${fofn} \
-    ${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam
-    """
+    // KI-001: groups the input uBAMs by @HD line (mixed Revio ICS 13.3/13.5 runs); see lrsFunctions.nf
+    pbmm2AlignScript(fofn, meta.id, "${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam", task.cpus, task.process)
 }
 
 process pbmm2_align_failedOnly {
@@ -229,17 +221,8 @@ process pbmm2_align_failedOnly {
           path("${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam.bai"), emit: bam
 
     script:
-    """
-    pbmm2 align \
-    --preset HIFI \
-    --sort \
-    --num-threads ${task.cpus} \
-    --bam-index BAI \
-    --sample ${meta.id} \
-    ${params.genomeMmi} \
-    ${fofn} \
-    ${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam
-    """
+    // KI-001: groups the input uBAMs by @HD line (mixed Revio ICS 13.3/13.5 runs); see lrsFunctions.nf
+    pbmm2AlignScript(fofn, meta.id, "${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam", task.cpus, task.process)
 }
 
 
