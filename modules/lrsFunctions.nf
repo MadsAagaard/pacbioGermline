@@ -96,3 +96,75 @@ def prefixHifi(meta)     { "${meta.id}.${params.genomeVersion}.${params.tagHifi}
 def prefixFail(meta)     { "${meta.id}.${params.genomeVersion}.${params.tagFail}" }
 def prefixStr(meta)      { "${meta.id}.${params.genomeVersion}.${params.strTag}" }
 def prefixCaseHifi(meta) { "${meta.caseID}.${params.genomeVersion}.${params.tagHifi}" }
+
+
+/*
+ * pbmm2 align script for a fofn of unaligned HiFi/fail BAMs (KI-001).
+ *
+ * pbbam (inside pbmm2) cannot merge BAM headers whose @HD sort orders differ.
+ * Revio ICS 13.3 writes SO:coordinate on unaligned BAMs, ICS 13.5 writes
+ * SO:unsorted, so a fofn that mixes runs from both fails with
+ *   "Could not open or determine read input type(s)".
+ * The inputs are grouped by their @HD line (read with gzip: BAM = BGZF, so no
+ * samtools needed for the grouping):
+ *   one group      -> the plain pbmm2 call, exactly as before
+ *   several groups -> one pbmm2 --sort per group (same --sample), then
+ *                     samtools merge -c -p + samtools index to the same output name
+ * Group lines are logged to .command.err. Same logic as pacbioSomatic
+ * pbmm2_align_mergedData (PR #10).
+ *
+ *   fofn     staged fofn (path input)
+ *   sample   value for pbmm2 --sample (overrides SM in every read group)
+ *   outBam   output BAM name; the index is written as <outBam>.bai
+ *   cpus     task.cpus
+ *   procName task.process, for the log line
+ *
+ *   Example usage:
+ *     script: pbmm2AlignScript(fofn, meta.id, "${prefixHifi(meta)}.pbmm2.merged.bam", task.cpus, task.process)
+ */
+def pbmm2AlignScript(fofn, sample, outBam, cpus, procName) {
+    """
+    while read -r f || [ -n "\$f" ]; do
+        [ -n "\$f" ] || continue
+        hd=\$( { gzip -dc "\$f" 2>/dev/null || true; } | head -c 65536 | tr '\\t' ' ' | grep -ao '@HD[ -~]*' | head -1 || true )
+        printf '%s\\t%s\\n' "\${hd:-NO_HD}" "\$f"
+    done < ${fofn} > hd_groups.tsv
+    cut -f1 hd_groups.tsv | sort -u > hd_list.txt
+    ngroups=\$(wc -l < hd_list.txt)
+
+    if [ "\$ngroups" -le 1 ]; then
+        pbmm2 align \\
+        --preset HIFI \\
+        --sort \\
+        --num-threads ${cpus} \\
+        --bam-index BAI \\
+        --sample ${sample} \\
+        ${params.genomeMmi} \\
+        ${fofn} \\
+        ${outBam}
+    else
+        echo "${procName}: \$ngroups different @HD lines in ${fofn}, aligning per group (KI-001):" >&2
+        cat hd_list.txt >&2
+        command -v samtools >/dev/null || { echo "${procName}: samtools not on PATH (needed to merge the @HD groups)" >&2; exit 1; }
+        parts=()
+        i=0
+        while read -r hd; do
+            i=\$((i + 1))
+            awk -F'\\t' -v h="\$hd" '\$1 == h { print \$2 }' hd_groups.tsv > hdgroup\$i.fofn
+            echo "${procName}: group \$i: \$(wc -l < hdgroup\$i.fofn) BAM(s), @HD = \$hd" >&2
+            pbmm2 align \\
+            --preset HIFI \\
+            --sort \\
+            --num-threads ${cpus} \\
+            --sample ${sample} \\
+            ${params.genomeMmi} \\
+            hdgroup\$i.fofn \\
+            hdgroup\$i.pbmm2.bam < /dev/null
+            parts+=("hdgroup\$i.pbmm2.bam")
+        done < hd_list.txt
+        samtools merge -@ ${cpus} -c -p -o ${outBam} "\${parts[@]}"
+        samtools index -@ ${cpus} ${outBam}
+        rm -f hdgroup*.pbmm2.bam hdgroup*.pbmm2.bam.bai hdgroup*.pbmm2.bam.pbi
+    fi
+    """
+}
