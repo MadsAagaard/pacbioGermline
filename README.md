@@ -150,6 +150,16 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipSTR       [bool]: Skip TRGT and Kivvi
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
 
+### Tool versions (TEST PHASE)
+--latestVersions [bool]: Newer tool versions where a test env exists; output
+                        folders get the _latestToolVersions suffix. svdb runs
+                        2.12.2 on the 2.12 DB through svdb_fastquery (lrsCustomTools
+                        svdb/); the svdb VCF is not copied to lrsStorage.
+--svdbLatest    [bool]: false = keep the production svdb in a --latestVersions run
+--svdbCompare   [bool]: With --latestVersions: also query each sample with plain
+                        svdb (shadow arm, ~15 h per sample) and compare every site
+                        (structuralVariants/svdbCompare/)
+
 ### SLURM execution
 -profile slurm:         Run on the KG Vejle SLURM cluster
                             Default: run locally on the launching node

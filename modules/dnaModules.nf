@@ -534,10 +534,12 @@ process svdb_SawFish {
     label "low"
     conda "${params.condaEnvs.svdb}"
 
+    // No lrsStorage copy from --latestVersions runs (testing only; svdb 2.12 + the 2.12 DB there).
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfish/", 
         mode: 'copy',
-        pattern: "*.sawfishSV.hiphase.svdb.vcf*")
+        pattern: "*.sawfishSV.hiphase.svdb.vcf*",
+        enabled: !params.latestVersions)
     
     publishDir (
         path: {"${params.outBase(meta)}/structuralVariants/"},
@@ -559,8 +561,9 @@ process svdb_SawFish {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    // params.svdbQueryCmd: 'svdb', or svdb_fastquery.py with --latestVersions (conf/germline.config section 9)
     """
-    svdb --query \
+    ${params.svdbQueryCmd} --query \
     --query_vcf ${data.sawfish_vcf} \
     --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV.hiphase.svdb.vcf
 
@@ -571,6 +574,49 @@ process svdb_SawFish {
     -Oz -o ${prefix}.sawfishSV.hiphase.svdb.AF_below10pct.vcf.gz
 
     bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.AF_below10pct.vcf.gz
+    """
+}
+
+// TEST PHASE (--svdbCompare; needs --latestVersions): the shadow arm of the svdb_fastquery trial.
+// Plain svdb queries the fast arm's output again with its own tags (OCC_PLAIN/FRQ_PLAIN), so one VCF
+// holds both annotations, and svdb_compare_tags.py checks every site: PASS when all pairs are identical
+// and every record plain svdb dropped has FRQ > 1. Plain svdb takes ~15 h per sample on the
+// 1,143-sample DB; nothing downstream waits for it. Failures are ignored (conf/germline.config section 8).
+process svdb_SawFish_shadow {
+    tag "$meta.id"
+    label "low"
+    conda "${params.condaEnvs.svdb}"
+    maxForks params.svdbShadowMaxForks
+
+    publishDir (
+        path: {"${params.outBase(meta)}/structuralVariants/svdbCompare/"},
+        mode: 'copy')
+
+    input:
+    tuple val(meta), path(vcf), path(tbi)
+
+    output:
+    tuple val(meta), path("*.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz"), path("*.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz.tbi")
+    path("*.svdbCompare.summary.tsv"), emit: summary
+    path("*.svdbCompare.{json,records.tsv}")
+
+    script:
+    def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    """
+    svdb --query \
+    --query_vcf ${vcf} \
+    --sqdb ${params.sawfishSvdb} \
+    --out_occ OCC_PLAIN \
+    --out_frq FRQ_PLAIN > ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf
+
+    bgzip ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf
+    bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz
+
+    python ${params.lrsCustomToolsBase}/svdb/svdb_compare_tags.py \
+    --fast ${vcf} \
+    --shadow ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz \
+    --out-prefix ${prefix}.sawfishSV.hiphase \
+    --sample ${meta.id}
     """
 }
 
@@ -614,7 +660,7 @@ process svdb_sawFish2_jointCall_all {
     script:
     def prefix = "${params.rundir}.${params.genomeVersion}.${params.tagHifi}"
     """
-    svdb --query \
+    ${params.svdbQueryCmd} --query \
     --query_vcf ${vcf} \
     --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
 
@@ -688,7 +734,7 @@ process svdb_sawFish2_jointCall_caseID {
     script:
     def prefix = "${meta.caseID}.${params.genomeVersion}.${params.tagHifi}"
     """
-    svdb --query \
+    ${params.svdbQueryCmd} --query \
     --query_vcf ${vcf} \
     --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
 

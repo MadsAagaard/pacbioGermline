@@ -25,6 +25,7 @@ include {
         svTopo_filtered;
         mitorsaw;
         svdb_SawFish;
+        svdb_SawFish_shadow;
         collect_germline_summary;
         germline_circos;
         } from "../modules/dnaModules.nf"
@@ -59,6 +60,18 @@ workflow POST_PHASING {
     starphase(phasedAll)
     svTopo(phasedAll)
     svdb_SawFish(phasedAll)
+
+    // TEST PHASE: svdb_fastquery trial, plain svdb as the shadow arm (--svdbCompare, conf/germline.config
+    // section 9). One summary row per sample, collected into one run table.
+    if (params.svdbCompare) {
+        svdb_SawFish_shadow(svdb_SawFish.out.svdb_vcf)
+        svdb_SawFish_shadow.out.summary
+            .collectFile(
+                name: 'svdbCompare.summary.tsv',
+                keepHeader: true,
+                sort: true,
+                storeDir: "${params.outputDirBase}/runInfo/${params.dateStamp}_${params.ssBase}/svdbCompare/")
+    }
 
     phasedAll
         .join(svdb_SawFish.out.sawfishAF10)
