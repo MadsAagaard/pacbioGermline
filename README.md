@@ -159,9 +159,11 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --svdbCompare   [bool]: With --latestVersions: also query each sample with plain
                         svdb (shadow arm, ~15 h per sample) and compare every site
                         (structuralVariants/svdbCompare/)
---svdbExtraQuery [str]: With --latestVersions: a second fast svdb query with other
-                        matching settings, added as OCC_STRICT/FRQ_STRICT next to
-                        OCC/FRQ, e.g. overlap=0.9 (comma-separated, no dashes)
+--svdbExtraQuery [str]: With --latestVersions a second fast svdb query with stricter
+                        matching runs by default (overlap=0.9), added as
+                        OCC_STRICT/FRQ_STRICT next to OCC/FRQ. Give other settings
+                        (comma-separated, no dashes, e.g. overlap=0.8,bnd_distance=1000)
+                        or none to switch it off
 --svdbExtraTag  [str]: Tag name of the extra query (default STRICT)
 
 ### SLURM execution
