@@ -8,7 +8,8 @@ include { karyotypeFlag;
           prefixFail;
           prefixStr;
           prefixCaseHifi;
-          pbmm2AlignScript } from './lrsFunctions.nf'
+          pbmm2AlignScript;
+          svdbQueryScript } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -561,11 +562,9 @@ process svdb_SawFish {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
-    // params.svdbQueryCmd: 'svdb', or svdb_fastquery.py with --latestVersions (conf/germline.config section 9)
+    // svdb (or svdb_fastquery with --latestVersions) + the optional extra query (lrsFunctions.nf svdbQueryScript)
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${data.sawfish_vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV.hiphase.svdb.vcf
+    ${svdbQueryScript(data.sawfish_vcf, "${prefix}.sawfishSV.hiphase.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV.hiphase.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.vcf.gz
@@ -660,9 +659,7 @@ process svdb_sawFish2_jointCall_all {
     script:
     def prefix = "${params.rundir}.${params.genomeVersion}.${params.tagHifi}"
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
@@ -734,9 +731,7 @@ process svdb_sawFish2_jointCall_caseID {
     script:
     def prefix = "${meta.caseID}.${params.genomeVersion}.${params.tagHifi}"
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
