@@ -172,7 +172,7 @@ def pbmm2AlignScript(fofn, sample, outBam, cpus, procName) {
 
 /**
  * svdb query of an SV VCF against params.sawfishSvdb, written uncompressed to outVcf.
- * params.svdbQueryCmd is 'svdb', or svdb_fastquery.py with --latestVersions (conf/germline.config section 9).
+ * params.svdbQueryCmd is svdb_fastquery.py (default), or 'svdb' with --svdbLatest false (conf/germline.config section 9).
  * Unless --svdbExtraQuery none, a second query (params.svdbExtraCmd = svdb_fastquery.py) on the annotated VCF
  * adds OCC_<tag>/FRQ_<tag> from the extra settings next to OCC/FRQ (same records; svdb's VCF reader ignores
  * the tags already there).

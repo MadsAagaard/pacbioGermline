@@ -535,7 +535,7 @@ process svdb_SawFish {
     label "low"
     conda "${params.condaEnvs.svdb}"
 
-    // No lrsStorage copy from --latestVersions runs (testing only; svdb 2.12 + the 2.12 DB there).
+    // No lrsStorage copy from --latestVersions runs (testing only).
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfish/", 
         mode: 'copy',
@@ -562,7 +562,7 @@ process svdb_SawFish {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
-    // svdb (or svdb_fastquery with --latestVersions) + the optional extra query (lrsFunctions.nf svdbQueryScript)
+    // svdb_fastquery (svdb 2.12 on sawfishSvdb212; plain svdb with --svdbLatest false) + the extra query (lrsFunctions.nf svdbQueryScript)
     """
     ${svdbQueryScript(data.sawfish_vcf, "${prefix}.sawfishSV.hiphase.svdb.vcf")}
 
@@ -576,7 +576,7 @@ process svdb_SawFish {
     """
 }
 
-// TEST PHASE (--svdbCompare; needs --latestVersions): the shadow arm of the svdb_fastquery trial.
+// TEST PHASE (--svdbCompare; not with --svdbLatest false): the shadow arm of the svdb_fastquery trial.
 // Plain svdb queries the fast arm's output again with its own tags (OCC_PLAIN/FRQ_PLAIN), so one VCF
 // holds both annotations, and svdb_compare_tags.py checks every site: PASS when all pairs are identical
 // and every record plain svdb dropped has FRQ > 1. Plain svdb takes ~15 h per sample on the
