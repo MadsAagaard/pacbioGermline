@@ -8,7 +8,8 @@ include { karyotypeFlag;
           prefixFail;
           prefixStr;
           prefixCaseHifi;
-          pbmm2AlignScript } from './lrsFunctions.nf'
+          pbmm2AlignScript;
+          svdbQueryScript } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -534,7 +535,7 @@ process svdb_SawFish {
     label "low"
     conda "${params.condaEnvs.svdb}"
 
-    // No lrsStorage copy from --latestVersions runs (testing only; svdb 2.12 + the 2.12 DB there).
+    // No lrsStorage copy from --latestVersions runs (testing only).
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfish/", 
         mode: 'copy',
@@ -561,11 +562,9 @@ process svdb_SawFish {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
-    // params.svdbQueryCmd: 'svdb', or svdb_fastquery.py with --latestVersions (conf/germline.config section 9)
+    // svdb_fastquery (svdb 2.12 on sawfishSvdb212; plain svdb with --svdbLatest false) + the extra query (lrsFunctions.nf svdbQueryScript)
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${data.sawfish_vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV.hiphase.svdb.vcf
+    ${svdbQueryScript(data.sawfish_vcf, "${prefix}.sawfishSV.hiphase.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV.hiphase.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.vcf.gz
@@ -577,7 +576,7 @@ process svdb_SawFish {
     """
 }
 
-// TEST PHASE (--svdbCompare; needs --latestVersions): the shadow arm of the svdb_fastquery trial.
+// TEST PHASE (--svdbCompare; not with --svdbLatest false): the shadow arm of the svdb_fastquery trial.
 // Plain svdb queries the fast arm's output again with its own tags (OCC_PLAIN/FRQ_PLAIN), so one VCF
 // holds both annotations, and svdb_compare_tags.py checks every site: PASS when all pairs are identical
 // and every record plain svdb dropped has FRQ > 1. Plain svdb takes ~15 h per sample on the
@@ -660,9 +659,7 @@ process svdb_sawFish2_jointCall_all {
     script:
     def prefix = "${params.rundir}.${params.genomeVersion}.${params.tagHifi}"
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
@@ -734,9 +731,7 @@ process svdb_sawFish2_jointCall_caseID {
     script:
     def prefix = "${meta.caseID}.${params.genomeVersion}.${params.tagHifi}"
     """
-    ${params.svdbQueryCmd} --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
