@@ -1,0 +1,74 @@
+#!/usr/bin/env nextflow
+nextflow.enable.dsl = 2
+
+/*
+ * ASSEMBLY (TEST PHASE, --addAssembly): assembly-based calling.
+ *
+ *   HiFi uBAMs (hifi_reads.fofn) -> pbhifiasm (hap1 + hap2 contigs)
+ *     -> contigs on the reference (pbalign --preset CONTIG)
+ *     -> lift: the same reads placed on the reference through the contigs
+ *     -> pbCall --asm-bam on the lifted reads
+ *
+ * Runs next to PRE_PHASING on the same reads and feeds nothing downstream.
+ * Output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/,
+ * never in the reads-only pbCall_v<version>/ folder (separate tests).
+ * Every step is in the conf/germline.config section 8 test-phase list: a failure
+ * is ignored and the later steps for that sample do not run.
+ */
+
+include {
+        assembly_pbhifiasm;
+        assembly_contigs;
+        assembly_lift;
+        assembly_pbCall;
+        } from "../modules/dnaModules.nf"
+
+include { pbCallVersion; pblabRelease } from "../modules/lrsFunctions.nf"
+
+
+workflow ASSEMBLY {
+
+    take:
+    hifiFofn    // tuple(meta, hifi_reads.fofn)
+
+    main:
+
+    hifiFofn
+        .map { meta, fofn ->
+            tuple(meta, [
+                hifiFofn      : fofn,
+                pblabRelease  : pblabRelease(params.pblabDir),
+                pbCallVersion : pbCallVersion(params.pbCallBin)
+            ])
+        }
+        .set { assembly_input_ch }
+
+    // 1. Assembly of both haplotypes
+    assembly_pbhifiasm(assembly_input_ch)
+
+    assembly_pbhifiasm.out.contigs
+        .map { meta, data, hap1Fa, hap2Fa -> tuple(meta, data + [hap1Fa: hap1Fa, hap2Fa: hap2Fa]) }
+        .set { contigs_ch }
+
+    // 2. Contigs on the reference + index of hap1 + hap2 (for the lift)
+    assembly_contigs(contigs_ch)
+
+    assembly_contigs.out.aligned
+        .map { meta, data, hap1Bam, hap2Bam, contigsPai ->
+            tuple(meta, data + [hap1Bam: hap1Bam, hap2Bam: hap2Bam, contigsPai: contigsPai])
+        }
+        .set { lift_input_ch }
+
+    // 3. Lift: the reads on the reference through their contigs
+    assembly_lift(lift_input_ch)
+
+    assembly_lift.out.lifted
+        .map { meta, data, liftedBam -> tuple(meta, data + [liftedBam: liftedBam]) }
+        .set { pbcall_asm_input_ch }
+
+    // 4. pbCall with the assembly
+    assembly_pbCall(pbcall_asm_input_ch)
+
+    emit:
+    asmPbCall = assembly_pbCall.out.pbcall
+}

@@ -155,6 +155,19 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
                         newToolsTest/pbCall_v<version>/. Needs params.pbCallBin
                         (lrsShared). A pbCall failure does not stop the run.
 --pbCallArgs    [str]:  Extra pbCall arguments, e.g. "--regions chr20"
+                        (used by --addAssembly too)
+
+### Assembly route (TEST PHASE)
+--addAssembly   [bool]: Assemble the HiFi reads (pbhifiasm), place the contigs and
+                        the reads on the reference through the contigs (pbalign),
+                        then run pbCall --asm-bam. Output:
+                        newToolsTest/assembly_pblab<release>_pbCall_v<version>/
+                        (contig FASTA per haplotype, contigs on the reference,
+                        VCF + TR/CNV reports, versions). Needs params.pblabDir and
+                        params.pbCallBin (lrsShared) and <stem>.pai +
+                        <stem>.contig.pai next to the genome FASTA. A failure does
+                        not stop the run. Independent of --pbCall.
+--addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
 
 ### Tool versions (TEST PHASE)
 --latestVersions [bool]: Newer tool versions where a test env exists; output
