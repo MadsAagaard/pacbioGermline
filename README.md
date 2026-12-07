@@ -150,6 +150,31 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipSTR       [bool]: Skip TRGT and Kivvi
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
 
+### pbCall (TEST PHASE)
+--pbCall        [bool]: Also run pbCall on the HiFi BAM. Output:
+                        newToolsTest/pbCall_v<version>/. Needs params.pbCallBin
+                        (lrsShared). A pbCall failure does not stop the run.
+--pbCallArgs    [str]:  Extra pbCall arguments, e.g. "--regions chr20"
+
+### Tool versions (TEST PHASE)
+--latestVersions [bool]: Newer tool versions where a test env exists; output
+                        folders get the _latestToolVersions suffix; the svdb VCF
+                        is not copied to lrsStorage.
+
+### SV frequency annotation (svdb)
+svdb 2.12.2 on the 1,143-sample in-house DB through svdb_fastquery (lrsCustomTools
+svdb/) in every run.
+--svdbLatest    [bool]: false = roll back to svdb 2.8.3 on the 184-sample DB
+--svdbCompare   [bool]: Also query each sample with plain svdb (shadow arm,
+                        ~15 h per sample) and compare every site
+                        (structuralVariants/svdbCompare/)
+--svdbExtraQuery [str]: A second, fast svdb query with stricter matching runs by
+                        default (overlap=0.9,bnd_distance=1000), added as
+                        OCC_STRICT/FRQ_STRICT next to OCC/FRQ. Give other settings
+                        (comma-separated, no dashes, e.g. overlap=0.8) or none to
+                        switch it off
+--svdbExtraTag  [str]: Tag name of the extra query (default STRICT)
+
 ### SLURM execution
 -profile slurm:         Run on the KG Vejle SLURM cluster
                             Default: run locally on the launching node

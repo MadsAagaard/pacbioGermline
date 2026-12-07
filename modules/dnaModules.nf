@@ -7,7 +7,9 @@ include { karyotypeFlag;
           prefixHifi;
           prefixFail;
           prefixStr;
-          prefixCaseHifi } from './lrsFunctions.nf'
+          prefixCaseHifi;
+          pbmm2AlignScript;
+          svdbQueryScript } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -202,17 +204,8 @@ process pbmm2_align_hifi {
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam.bai"), emit: bam
 
     script:
-    """
-    pbmm2 align \
-    --preset HIFI \
-    --sort \
-    --num-threads ${task.cpus} \
-    --bam-index BAI \
-    --sample ${meta.id} \
-    ${params.genomeMmi} \
-    ${fofn} \
-    ${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam
-    """
+    // KI-001: groups the input uBAMs by @HD line (mixed Revio ICS 13.3/13.5 runs); see lrsFunctions.nf
+    pbmm2AlignScript(fofn, meta.id, "${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbmm2.merged.bam", task.cpus, task.process)
 }
 
 process pbmm2_align_failedOnly {
@@ -229,17 +222,8 @@ process pbmm2_align_failedOnly {
           path("${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam.bai"), emit: bam
 
     script:
-    """
-    pbmm2 align \
-    --preset HIFI \
-    --sort \
-    --num-threads ${task.cpus} \
-    --bam-index BAI \
-    --sample ${meta.id} \
-    ${params.genomeMmi} \
-    ${fofn} \
-    ${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam
-    """
+    // KI-001: groups the input uBAMs by @HD line (mixed Revio ICS 13.3/13.5 runs); see lrsFunctions.nf
+    pbmm2AlignScript(fofn, meta.id, "${meta.id}.${params.genomeVersion}.${params.tagFail}.pbmm2.bam", task.cpus, task.process)
 }
 
 
@@ -551,10 +535,12 @@ process svdb_SawFish {
     label "low"
     conda "${params.condaEnvs.svdb}"
 
+    // No lrsStorage copy from --latestVersions runs (testing only).
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfish/", 
         mode: 'copy',
-        pattern: "*.sawfishSV.hiphase.svdb.vcf*")
+        pattern: "*.sawfishSV.hiphase.svdb.vcf*",
+        enabled: !params.latestVersions)
     
     publishDir (
         path: {"${params.outBase(meta)}/structuralVariants/"},
@@ -576,10 +562,9 @@ process svdb_SawFish {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    // svdb_fastquery (svdb 2.12 on sawfishSvdb212; plain svdb with --svdbLatest false) + the extra query (lrsFunctions.nf svdbQueryScript)
     """
-    svdb --query \
-    --query_vcf ${data.sawfish_vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV.hiphase.svdb.vcf
+    ${svdbQueryScript(data.sawfish_vcf, "${prefix}.sawfishSV.hiphase.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV.hiphase.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.vcf.gz
@@ -588,6 +573,49 @@ process svdb_SawFish {
     -Oz -o ${prefix}.sawfishSV.hiphase.svdb.AF_below10pct.vcf.gz
 
     bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.AF_below10pct.vcf.gz
+    """
+}
+
+// TEST PHASE (--svdbCompare; not with --svdbLatest false): the shadow arm of the svdb_fastquery trial.
+// Plain svdb queries the fast arm's output again with its own tags (OCC_PLAIN/FRQ_PLAIN), so one VCF
+// holds both annotations, and svdb_compare_tags.py checks every site: PASS when all pairs are identical
+// and every record plain svdb dropped has FRQ > 1. Plain svdb takes ~15 h per sample on the
+// 1,143-sample DB; nothing downstream waits for it. Failures are ignored (conf/germline.config section 8).
+process svdb_SawFish_shadow {
+    tag "$meta.id"
+    label "low"
+    conda "${params.condaEnvs.svdb}"
+    maxForks params.svdbShadowMaxForks
+
+    publishDir (
+        path: {"${params.outBase(meta)}/structuralVariants/svdbCompare/"},
+        mode: 'copy')
+
+    input:
+    tuple val(meta), path(vcf), path(tbi)
+
+    output:
+    tuple val(meta), path("*.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz"), path("*.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz.tbi")
+    path("*.svdbCompare.summary.tsv"), emit: summary
+    path("*.svdbCompare.{json,records.tsv}")
+
+    script:
+    def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    """
+    svdb --query \
+    --query_vcf ${vcf} \
+    --sqdb ${params.sawfishSvdb} \
+    --out_occ OCC_PLAIN \
+    --out_frq FRQ_PLAIN > ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf
+
+    bgzip ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf
+    bcftools index -t ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz
+
+    python ${params.lrsCustomToolsBase}/svdb/svdb_compare_tags.py \
+    --fast ${vcf} \
+    --shadow ${prefix}.sawfishSV.hiphase.svdb.fastVsPlain.vcf.gz \
+    --out-prefix ${prefix}.sawfishSV.hiphase \
+    --sample ${meta.id}
     """
 }
 
@@ -631,9 +659,7 @@ process svdb_sawFish2_jointCall_all {
     script:
     def prefix = "${params.rundir}.${params.genomeVersion}.${params.tagHifi}"
     """
-    svdb --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
@@ -705,9 +731,7 @@ process svdb_sawFish2_jointCall_caseID {
     script:
     def prefix = "${meta.caseID}.${params.genomeVersion}.${params.tagHifi}"
     """
-    svdb --query \
-    --query_vcf ${vcf} \
-    --sqdb ${params.sawfishSvdb} > ${prefix}.sawfishSV_jointCall.svdb.vcf
+    ${svdbQueryScript(vcf, "${prefix}.sawfishSV_jointCall.svdb.vcf")}
 
     bgzip ${prefix}.sawfishSV_jointCall.svdb.vcf
     bcftools index -t ${prefix}.sawfishSV_jointCall.svdb.vcf.gz
@@ -1253,6 +1277,61 @@ process kivvi_d4z4 {
     d4z4
     """
 }
+
+// TEST PHASE: pbCall (--pbCall, default off). Unphased HiFi BAM, never the fail BAM.
+// Binary from params.pbCallBin (lrsShared); output folder versioned by the build
+// (data.pbCallVersion, added in PRE_PHASING from the pbcall-v<x.y.z> install folder).
+// Failures are ignored (conf/germline.config section 8): a missing
+// newToolsTest/pbCall_v<version>/ folder means pbCall failed for that sample.
+// --tr-report / --cnv-report get <prefix>.pbCall.tr / .cnv; the glob below takes
+// them whether they come out as files or folders.
+process pbCall {
+    tag "$meta.id"
+    label "veryHigh"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy')
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbCall.*"),
+          path("${meta.id}.pbCall.version.txt"), emit: pbcall
+
+    script:
+    def prefix = prefixHifi(meta)
+    // Fail-closed, same contract as karyotypeFlag: male = chrX/chrY haploid outside the PARs.
+    def xy
+    if (meta.sex == 'male')        xy = '--haploid-xy'
+    else if (meta.sex == 'female') xy = ''
+    else throw new IllegalStateException(
+        "Sample '${meta.id}': meta.sex='${meta.sex}' — refusing to guess haploid X/Y.")
+    def extra = params.pbCallArgs ?: ''
+    """
+    set -eo pipefail
+
+    ${params.pbCallBin} --version > ${meta.id}.pbCall.version.txt 2>&1
+
+    ${params.pbCallBin} \
+    -j ${task.cpus} \
+    ${xy} \
+    --tr-report ${prefix}.pbCall.tr \
+    --cnv-report ${prefix}.pbCall.cnv \
+    ${extra} \
+    ${params.genomeFasta} \
+    ${data.hifiBam} \
+    ${prefix}.pbCall.vcf.gz
+
+    if [ ! -s ${prefix}.pbCall.vcf.gz ] || [ ! -s ${prefix}.pbCall.vcf.gz.tbi ]; then
+        echo "pbCall: ${prefix}.pbCall.vcf.gz or its .tbi is missing or empty" >&2
+        exit 1
+    fi
+    """
+}
+
 
 // TEST PHASE: Kivvi 1.1.0 next to Kivvi 1.0 (kivvi_d4z4 above, unchanged).
 // 1.1 has no -r (it carries its own D4Z4 reference) and phases the flanks in
