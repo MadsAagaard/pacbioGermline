@@ -1299,8 +1299,7 @@ process pbCall {
     output:
     tuple val(meta),
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbCall.*"),
-          path("${meta.id}.pbCall.version.txt"),
-          path("README.txt"), emit: pbcall
+          path("${meta.id}.pbCall.version.txt"), emit: pbcall
 
     script:
     def prefix = prefixHifi(meta)
@@ -1310,23 +1309,21 @@ process pbCall {
     else if (meta.sex == 'female') xy = ''
     else throw new IllegalStateException(
         "Sample '${meta.id}': meta.sex='${meta.sex}' — refusing to guess haploid X/Y.")
-    def extra  = params.pbCallArgs ?: ''
-    def cmd    = "${params.pbCallBin} -j ${task.cpus} ${xy} --tr-report ${prefix}.pbCall.tr --cnv-report ${prefix}.pbCall.cnv ${extra} ${params.genomeFasta} ${data.hifiBam} ${prefix}.pbCall.vcf.gz"
+    def extra = params.pbCallArgs ?: ''
     """
     set -eo pipefail
 
-    {
-        ${params.pbCallBin} --version 2>&1
-        echo "command:"
-        cat <<'PBCALL_CMD'
-${cmd}
-PBCALL_CMD
-    } > ${meta.id}.pbCall.version.txt
+    ${params.pbCallBin} --version > ${meta.id}.pbCall.version.txt 2>&1
 
-    printf 'Research use only. Not for diagnostic use. Test output, not validated.\\npbCall build: v%s\\n' \
-        "${data.pbCallVersion}" > README.txt
-
-    ${cmd}
+    ${params.pbCallBin} \
+    -j ${task.cpus} \
+    ${xy} \
+    --tr-report ${prefix}.pbCall.tr \
+    --cnv-report ${prefix}.pbCall.cnv \
+    ${extra} \
+    ${params.genomeFasta} \
+    ${data.hifiBam} \
+    ${prefix}.pbCall.vcf.gz
 
     if [ ! -s ${prefix}.pbCall.vcf.gz ] || [ ! -s ${prefix}.pbCall.vcf.gz.tbi ]; then
         echo "pbCall: ${prefix}.pbCall.vcf.gz or its .tbi is missing or empty" >&2
