@@ -18,7 +18,10 @@ include {
         trgt5_diseaseSTRs_plots_meth;
         mosdepthROI;
         nanoStat;
+        pbCall;
         } from "../modules/dnaModules.nf"
+
+include { pbCallVersion } from "../modules/lrsFunctions.nf"
 
 
 workflow PRE_PHASING {
@@ -110,6 +113,18 @@ workflow PRE_PHASING {
 
         trgt5_diseaseSTRs_plots(trgt5_plot_ch)
         trgt5_diseaseSTRs_plots_meth(trgt5_plot_ch)
+    }
+
+    // -------------------------------------------------------------------------
+    // pbCall (TEST PHASE, --pbCall): same unphased HiFi BAM, runs next to
+    // DeepVariant / Sawfish; output only in newToolsTest/, nothing downstream.
+    // -------------------------------------------------------------------------
+    if (params.pbCall) {
+        aligned
+            .map { meta, aln -> tuple(meta, aln + [pbCallVersion: pbCallVersion(params.pbCallBin)]) }
+            .set { pbcall_input_ch }
+
+        pbCall(pbcall_input_ch)
     }
 
     // -------------------------------------------------------------------------

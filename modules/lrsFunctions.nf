@@ -78,6 +78,18 @@ def expectedCnFlag(meta) {
 
 
 /*
+ * pbCall build version from params.pbCallBin (lrsShared), e.g.
+ *   .../pbcall-v1.18.2/bin/pbcall  ->  '1.18.2'
+ * Returns null when the path has no pbcall-v<x.y.z> folder; main.nf stops the run
+ * at launch in that case, so the output folder can never become pbCall_vnull.
+ */
+def pbCallVersion(bin) {
+    def m = (bin ?: '').toString() =~ /pbcall-v(\d+\.\d+\.\d+)/
+    return m.find() ? m.group(1) : null
+}
+
+
+/*
  * Filename prefixes. Every published file is named
  *     <sampleOrCase>.<genomeVersion>.<tag>.<...>
  * Pick the variant by which read set produced the file:

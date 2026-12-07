@@ -150,6 +150,12 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipSTR       [bool]: Skip TRGT and Kivvi
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
 
+### pbCall (TEST PHASE)
+--pbCall        [bool]: Also run pbCall on the HiFi BAM. Output:
+                        newToolsTest/pbCall_v<version>/. Needs params.pbCallBin
+                        (lrsShared). A pbCall failure does not stop the run.
+--pbCallArgs    [str]:  Extra pbCall arguments, e.g. "--regions chr20"
+
 ### Tool versions (TEST PHASE)
 --latestVersions [bool]: Newer tool versions where a test env exists; output
                         folders get the _latestToolVersions suffix; the svdb VCF

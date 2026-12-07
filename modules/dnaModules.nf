@@ -1278,6 +1278,64 @@ process kivvi_d4z4 {
     """
 }
 
+// TEST PHASE: pbCall (--pbCall, default off). Unphased HiFi BAM, never the fail BAM.
+// Binary from params.pbCallBin (lrsShared); output folder versioned by the build
+// (data.pbCallVersion, added in PRE_PHASING from the pbcall-v<x.y.z> install folder).
+// Failures are ignored (conf/germline.config section 8): a missing
+// newToolsTest/pbCall_v<version>/ folder means pbCall failed for that sample.
+// --tr-report / --cnv-report get <prefix>.pbCall.tr / .cnv; the glob below takes
+// them whether they come out as files or folders.
+process pbCall {
+    tag "$meta.id"
+    label "veryHigh"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy')
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pbCall.*"),
+          path("${meta.id}.pbCall.version.txt"),
+          path("README.txt"), emit: pbcall
+
+    script:
+    def prefix = prefixHifi(meta)
+    // Fail-closed, same contract as karyotypeFlag: male = chrX/chrY haploid outside the PARs.
+    def xy
+    if (meta.sex == 'male')        xy = '--haploid-xy'
+    else if (meta.sex == 'female') xy = ''
+    else throw new IllegalStateException(
+        "Sample '${meta.id}': meta.sex='${meta.sex}' — refusing to guess haploid X/Y.")
+    def extra  = params.pbCallArgs ?: ''
+    def cmd    = "${params.pbCallBin} -j ${task.cpus} ${xy} --tr-report ${prefix}.pbCall.tr --cnv-report ${prefix}.pbCall.cnv ${extra} ${params.genomeFasta} ${data.hifiBam} ${prefix}.pbCall.vcf.gz"
+    """
+    set -eo pipefail
+
+    {
+        ${params.pbCallBin} --version 2>&1
+        echo "command:"
+        cat <<'PBCALL_CMD'
+${cmd}
+PBCALL_CMD
+    } > ${meta.id}.pbCall.version.txt
+
+    printf 'Research use only. Not for diagnostic use. Test output, not validated.\\npbCall build: v%s\\n' \
+        "${data.pbCallVersion}" > README.txt
+
+    ${cmd}
+
+    if [ ! -s ${prefix}.pbCall.vcf.gz ] || [ ! -s ${prefix}.pbCall.vcf.gz.tbi ]; then
+        echo "pbCall: ${prefix}.pbCall.vcf.gz or its .tbi is missing or empty" >&2
+        exit 1
+    fi
+    """
+}
+
+
 // TEST PHASE: Kivvi 1.1.0 next to Kivvi 1.0 (kivvi_d4z4 above, unchanged).
 // 1.1 has no -r (it carries its own D4Z4 reference) and phases the flanks in
 // up to 2 threads. Outputs: <prefix>.kivvi.d4z4.{json,vcf,svg,bam(+bai)}; a sample
