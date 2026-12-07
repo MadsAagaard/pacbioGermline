@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 
 import java.util.Locale
 
-include { pbCallVersion } from './modules/lrsFunctions.nf'
+include { pbCallVersion; pblabRelease; pblabIndex } from './modules/lrsFunctions.nf'
 
 /*
  * =============================================================================
@@ -19,6 +19,12 @@ def runID        = "${runDate}.${runUser}"
 // pbCall (TEST PHASE): params.pbCallBin is only read when --pbCall is given.
 def pbCallText = params.pbCall
     ? "on (v${pbCallVersion(params.pbCallBin) ?: '?'})"
+    : 'off'
+
+// Assembly route (TEST PHASE): params.pblabDir is only read when --addAssembly is given.
+def assemblyText = params.addAssembly
+    ? "on (pblab ${pblabRelease(params.pblabDir) ?: '?'}, pbCall v${pbCallVersion(params.pbCallBin) ?: '?'}" +
+      (params.addAssemblyLiftedBam ? ', lifted BAM published)' : ')')
     : 'off'
 
 def readModeText = params.failedReads ? 'fail reads only'
@@ -49,6 +55,7 @@ lrsShared     : ${params.lrsSharedDir}
 lrsCustomTools: ${params.lrsCustomToolsBase}
 min HiFi GB   : ${params.minHifiGBeff}
 pbCall        : ${pbCallText}
+Assembly      : ${assemblyText}
 """
 
 
@@ -77,23 +84,58 @@ if (params.aligned) {
     """.stripIndent()
 }
 
-if (params.pbCall) {
+if (params.pbCall || params.addAssembly) {
+    def flag = params.pbCall ? '--pbCall' : '--addAssembly'
     if (!params.pbCallBin) {
         exit 1, """
-        CONFIG ERROR: --pbCall needs params.pbCallBin (set in lrsShared).
+        CONFIG ERROR: ${flag} needs params.pbCallBin (set in lrsShared).
         """.stripIndent()
     }
     if (!file(params.pbCallBin.toString()).exists()) {
         exit 1, """
-        CONFIG ERROR: --pbCall: params.pbCallBin '${params.pbCallBin}' does not exist.
+        CONFIG ERROR: ${flag}: params.pbCallBin '${params.pbCallBin}' does not exist.
         """.stripIndent()
     }
     if (!pbCallVersion(params.pbCallBin)) {
         exit 1, """
-        CONFIG ERROR: --pbCall: no version in params.pbCallBin '${params.pbCallBin}'.
+        CONFIG ERROR: ${flag}: no version in params.pbCallBin '${params.pbCallBin}'.
         Expected .../pbcall-v<x.y.z>/bin/pbcall (the version names the output folder).
         """.stripIndent()
     }
+}
+
+// Assembly route (TEST PHASE): pblab install + both reference indexes must exist.
+if (params.addAssembly) {
+    if (!params.pblabDir) {
+        exit 1, """
+        CONFIG ERROR: --addAssembly needs params.pblabDir (set in lrsShared).
+        """.stripIndent()
+    }
+    if (!pblabRelease(params.pblabDir)) {
+        exit 1, """
+        CONFIG ERROR: --addAssembly: no release in params.pblabDir '${params.pblabDir}'.
+        Expected .../pblab-<YYYYMMDD>[...] (the release names the output folder).
+        """.stripIndent()
+    }
+    def pblabNeeded = [
+        "${params.pblabDir}/bin/pbhifiasm",
+        "${params.pblabDir}/bin/pbalign",
+        pblabIndex(params.genomeFasta, 'reads'),
+        pblabIndex(params.genomeFasta, 'contig')
+    ]
+    def pblabMissing = pblabNeeded.findAll { !file(it.toString()).exists() }
+    if (pblabMissing) {
+        exit 1, """
+        CONFIG ERROR: --addAssembly: missing ${pblabMissing.join(', ')}
+        Indexes are built by hand next to the genome FASTA, once per pblab release:
+          pbalign index <fasta> <stem>.pai
+          pbalign index --preset CONTIG <fasta> <stem>.contig.pai
+        """.stripIndent()
+    }
+}
+
+if (params.addAssemblyLiftedBam && !params.addAssembly) {
+    log.warn "--addAssemblyLiftedBam is ignored without --addAssembly."
 }
 
 if (params.allReads) {
@@ -351,6 +393,7 @@ include {
 
 include { PREPROCESS }            from './subworkflows/PREPROCESS.nf'
 include { PRE_PHASING }           from './subworkflows/PRE_PHASING.nf'
+include { ASSEMBLY }              from './subworkflows/ASSEMBLY.nf'
 include { POST_PHASING }          from './subworkflows/POST_PHASING.nf'
 include { FAMILY_ANALYSIS }       from './subworkflows/FAMILY_ANALYSIS.nf'
 include { FAMILY_ANALYSIS_ENTRY } from './subworkflows/FAMILY_ANALYSIS.nf'
@@ -380,6 +423,12 @@ workflow {
     PREPROCESS(finalUbamInput)
 
     PRE_PHASING(PREPROCESS.out.alignedFinal)
+
+    // Assembly route (TEST PHASE, --addAssembly): same HiFi reads, next to PRE_PHASING;
+    // output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
+    if (params.addAssembly) {
+        ASSEMBLY(PREPROCESS.out.hifiFofn)
+    }
 
     hiPhaseTwoAln(PRE_PHASING.out.hiphaseInput)
 

@@ -9,7 +9,8 @@ include { karyotypeFlag;
           prefixStr;
           prefixCaseHifi;
           pbmm2AlignScript;
-          svdbQueryScript } from './lrsFunctions.nf'
+          svdbQueryScript;
+          pblabIndex } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -1337,6 +1338,213 @@ process pbCall {
 // 1.1 has no -r (it carries its own D4Z4 reference) and phases the flanks in
 // up to 2 threads. Outputs: <prefix>.kivvi.d4z4.{json,vcf,svg,bam(+bai)}; a sample
 // with no reads in D4Z4 gets the JSON and VCF only.
+//////////////////////////////////////////////////////////////////////////////
+// ASSEMBLY (TEST PHASE, --addAssembly): subworkflows/ASSEMBLY.nf
+// pblab tools from params.pblabDir/bin (lrsShared); reference indexes next to
+// params.genomeFasta (<stem>.pai, <stem>.contig.pai). All output in
+// newToolsTest/assembly_pblab<release>_pbCall_v<version>/, never in pbCall_v<version>/.
+// samtools/bgzip come from the pbmm2 env (also used for the KI-001 merge).
+//////////////////////////////////////////////////////////////////////////////
+
+process assembly_pbhifiasm {
+    tag "$meta.id"
+    label "veryHigh"
+    conda "${params.condaEnvs.pbmm2}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy',
+        pattern: "*.{contigs.fa.gz,contigs.fa.gz.fai,contigs.fa.gz.gzi,assembly.versions.txt}")
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta), val(data),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap1.contigs.fa"),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap2.contigs.fa"), emit: contigs
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.contigs.fa.gz*"),
+          path("${meta.id}.assembly.versions.txt"), emit: published
+
+    script:
+    def prefix = prefixHifi(meta)
+    def bin    = "${params.pblabDir}/bin"
+    """
+    set -eo pipefail
+
+    {
+        echo "pblab release : ${data.pblabRelease}"
+        echo "pbhifiasm     : \$(${bin}/pbhifiasm --version 2>&1 | head -1 || true)"
+        echo "pbalign       : \$(${bin}/pbalign --version 2>&1 | head -1 || true)"
+        echo "pbCall        : \$(${params.pbCallBin} --version 2>&1 | head -1 || true)"
+    } > ${meta.id}.assembly.versions.txt
+
+    ${bin}/pbhifiasm \
+    -j ${task.cpus} \
+    -o ${prefix}.pblab \
+    ${data.hifiFofn}
+
+    for h in hap1 hap2; do
+        gfa=${prefix}.pblab.bp.\${h}.p_ctg.gfa
+        fa=${prefix}.pblab.\${h}.contigs.fa
+        [ -s \$gfa ] || { echo "assembly_pbhifiasm: \$gfa is missing or empty" >&2; exit 1; }
+        awk -F'\\t' '\$1 == "S" { print ">"\$2; print \$3 }' \$gfa > \$fa
+        [ -s \$fa ] || { echo "assembly_pbhifiasm: no contigs in \$gfa" >&2; exit 1; }
+        echo "assembly_pbhifiasm: \$h: \$(grep -c '>' \$fa) contigs" >&2
+        bgzip -@ ${task.cpus} -c \$fa > \$fa.gz
+        samtools faidx \$fa.gz
+    done
+    """
+}
+
+
+process assembly_contigs {
+    tag "$meta.id"
+    label "veryHigh"
+    conda "${params.condaEnvs.pbmm2}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy',
+        pattern: "*.contigs.bam*")
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta), val(data),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap1.contigs.bam"),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap2.contigs.bam"),
+          path("contigs.pai"), emit: aligned
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.contigs.bam"),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.contigs.bam.bai"), emit: published
+
+    script:
+    def prefix = prefixHifi(meta)
+    def bin    = "${params.pblabDir}/bin"
+    """
+    set -eo pipefail
+
+    # hap1 + hap2 contigs on the reference
+    for h in hap1 hap2; do
+        [ "\$h" = hap1 ] && fa=${data.hap1Fa} || fa=${data.hap2Fa}
+        bam=${prefix}.pblab.\${h}.contigs.bam
+
+        ${bin}/pbalign align \
+        -j ${task.cpus} \
+        --preset CONTIG \
+        --sort \
+        ${pblabIndex(params.genomeFasta, 'contig')} \
+        \$fa \
+        \$bam
+
+        # BAI as <bam>.bai (index here if pbalign wrote none or named it otherwise)
+        [ -s \$bam.bai ] || samtools index -@ ${task.cpus} \$bam
+    done
+
+    # index of the sample's own contigs (hap1 + hap2), read by the lift
+    cat ${data.hap1Fa} ${data.hap2Fa} > contigs.fa
+    ${bin}/pbalign index \
+    -j ${task.cpus} \
+    contigs.fa \
+    contigs.pai
+
+    [ -s contigs.pai ] || { echo "assembly_contigs: contigs.pai is missing or empty" >&2; exit 1; }
+    """
+}
+
+
+process assembly_lift {
+    tag "$meta.id"
+    label "veryHigh"
+    conda "${params.condaEnvs.pbmm2}"
+
+    // Published only with --addAssemblyLiftedBam (~30-45 GB per sample, mirrored too).
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy',
+        pattern: "*.pblab.lifted.bam*",
+        enabled: params.addAssemblyLiftedBam ? true : false)
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta), val(data),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.lifted.bam"), emit: lifted
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.lifted.bam"),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.lifted.bam.bai"), emit: published
+
+    script:
+    def prefix = prefixHifi(meta)
+    def bin    = "${params.pblabDir}/bin"
+    """
+    set -eo pipefail
+
+    ${bin}/pbalign align \
+    -j ${task.cpus} \
+    --sort \
+    --assembly-index ${data.contigsPai} \
+    --assembly-bam ${data.hap1Bam},${data.hap2Bam} \
+    ${pblabIndex(params.genomeFasta, 'reads')} \
+    ${data.hifiFofn} \
+    ${prefix}.pblab.lifted.bam
+
+    # BAI as <bam>.bai (index here if pbalign wrote none or named it otherwise)
+    [ -s ${prefix}.pblab.lifted.bam.bai ] || samtools index -@ ${task.cpus} ${prefix}.pblab.lifted.bam
+    """
+}
+
+
+process assembly_pbCall {
+    tag "$meta.id"
+    label "veryHigh"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy')
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.asmPbCall.*"), emit: pbcall
+
+    script:
+    def prefix = prefixHifi(meta)
+    // Same options as the reads-only pbCall process (Spec 6) plus --asm-bam.
+    def xy
+    if (meta.sex == 'male')        xy = '--haploid-xy'
+    else if (meta.sex == 'female') xy = ''
+    else throw new IllegalStateException(
+        "Sample '${meta.id}': meta.sex='${meta.sex}' — refusing to guess haploid X/Y.")
+    def extra = params.pbCallArgs ?: ''
+    """
+    set -eo pipefail
+
+    ${params.pbCallBin} \
+    -j ${task.cpus} \
+    ${xy} \
+    --asm-bam ${data.hap1Bam},${data.hap2Bam} \
+    --tr-report ${prefix}.asmPbCall.tr \
+    --cnv-report ${prefix}.asmPbCall.cnv \
+    ${extra} \
+    ${params.genomeFasta} \
+    ${data.liftedBam} \
+    ${prefix}.asmPbCall.vcf.gz
+
+    if [ ! -s ${prefix}.asmPbCall.vcf.gz ] || [ ! -s ${prefix}.asmPbCall.vcf.gz.tbi ]; then
+        echo "assembly_pbCall: ${prefix}.asmPbCall.vcf.gz or its .tbi is missing or empty" >&2
+        exit 1
+    fi
+    """
+}
+
+
 process kivvi_d4z4_v11 {
     tag "$meta.id"
     label "medium"

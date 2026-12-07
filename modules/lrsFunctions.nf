@@ -90,6 +90,33 @@ def pbCallVersion(bin) {
 
 
 /*
+ * pblab release from params.pblabDir (lrsShared), e.g.
+ *   /data/shared/programmer/pblab-20261204-linux-x86_64  ->  '20261204'
+ *   .../pblab-20261201b                                   ->  '20261201b'
+ * Returns null when the path has no pblab-<YYYYMMDD[letter]> folder; main.nf stops
+ * the run at launch with --addAssembly in that case (the release names the output folder).
+ */
+def pblabRelease(dir) {
+    def m = (dir ?: '').toString() =~ /pblab-(\d{8}[a-z]?)/
+    return m.find() ? m.group(1) : null
+}
+
+
+/*
+ * pbalign reference index next to the genome FASTA, built by hand once per pblab release:
+ *   kind 'reads'  -> <stem>.pai          (pbalign index <fasta> <stem>.pai)
+ *   kind 'contig' -> <stem>.contig.pai   (pbalign index --preset CONTIG <fasta> <stem>.contig.pai)
+ * <stem> = the FASTA path without .fa/.fasta/.fna(.gz).
+ */
+def pblabIndex(fasta, kind) {
+    def stem = (fasta ?: '').toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '')
+    if (kind == 'reads')  return "${stem}.pai"
+    if (kind == 'contig') return "${stem}.contig.pai"
+    throw new IllegalArgumentException("pblabIndex: unknown kind '${kind}' (reads|contig)")
+}
+
+
+/*
  * Filename prefixes. Every published file is named
  *     <sampleOrCase>.<genomeVersion>.<tag>.<...>
  * Pick the variant by which read set produced the file:
