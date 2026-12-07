@@ -3,6 +3,8 @@ nextflow.enable.dsl = 2
 
 import java.util.Locale
 
+include { pbCallVersion } from './modules/lrsFunctions.nf'
+
 /*
  * =============================================================================
  * KG Vejle — PacBio HiFi LRS germline pipeline (hg38)
@@ -13,6 +15,11 @@ def runDate      = new Date().format('yyMMdd')
 def runDateTime  = new Date().format('yyMMdd HH:mm:ss')
 def runUser      = System.getenv('USER') ?: 'unknown'
 def runID        = "${runDate}.${runUser}"
+
+// pbCall (TEST PHASE): params.pbCallBin is only read when --pbCall is given.
+def pbCallText = params.pbCall
+    ? "on (v${pbCallVersion(params.pbCallBin) ?: '?'})"
+    : 'off'
 
 def readModeText = params.failedReads ? 'fail reads only'
                  : params.hifiReads   ? 'HiFi only (TRGT runs without --fail-reads)'
@@ -41,6 +48,7 @@ error mode    : ${params.errorMode}
 lrsShared     : ${params.lrsSharedDir}
 lrsCustomTools: ${params.lrsCustomToolsBase}
 min HiFi GB   : ${params.minHifiGBeff}
+pbCall        : ${pbCallText}
 """
 
 
@@ -67,6 +75,25 @@ if (params.aligned) {
     USER INPUT ERROR: --aligned is no longer supported.
     Run add-on analyses from existing alignments with a standalone script.
     """.stripIndent()
+}
+
+if (params.pbCall) {
+    if (!params.pbCallBin) {
+        exit 1, """
+        CONFIG ERROR: --pbCall needs params.pbCallBin (set in lrsShared).
+        """.stripIndent()
+    }
+    if (!file(params.pbCallBin.toString()).exists()) {
+        exit 1, """
+        CONFIG ERROR: --pbCall: params.pbCallBin '${params.pbCallBin}' does not exist.
+        """.stripIndent()
+    }
+    if (!pbCallVersion(params.pbCallBin)) {
+        exit 1, """
+        CONFIG ERROR: --pbCall: no version in params.pbCallBin '${params.pbCallBin}'.
+        Expected .../pbcall-v<x.y.z>/bin/pbcall (the version names the output folder).
+        """.stripIndent()
+    }
 }
 
 if (params.allReads) {
