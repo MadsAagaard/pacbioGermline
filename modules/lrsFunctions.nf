@@ -215,13 +215,27 @@ def pbmm2AlignScript(fofn, sample, outBam, cpus, procName) {
  * Unless --svdbExtraQuery none, a second query (params.svdbExtraCmd = svdb_fastquery.py) on the annotated VCF
  * adds OCC_<tag>/FRQ_<tag> from the extra settings next to OCC/FRQ (same records; svdb's VCF reader ignores
  * the tags already there).
+ * Unless --svdbInvInherit false, svdb_inv_inherit.py then gives sawfish InvBreakpoint BNDs the OCC/FRQ
+ * (and OCC_<tag>/FRQ_<tag>) of the INV record with the same EVENT (pass-only DB has no such BND rows).
  */
 def svdbQueryScript(inVcf, outVcf) {
-    def first = "${params.svdbQueryCmd} --query --query_vcf ${inVcf} --sqdb ${params.sawfishSvdb}"
-    if (!params.svdbExtraArgs) {
-        return "${first} > ${outVcf}"
+    // Each step writes a file the next step reads (svdb needs a path); the last step writes outVcf.
+    def steps = [{ src -> "${params.svdbQueryCmd} --query --query_vcf ${src} --sqdb ${params.sawfishSvdb}" }]
+    if (params.svdbExtraArgs) {
+        steps << { src -> "${params.svdbExtraCmd} --query --query_vcf ${src} --sqdb ${params.sawfishSvdb} ${params.svdbExtraArgs}" }
     }
-    return """${first} > ${outVcf}.first.vcf
-    ${params.svdbExtraCmd} --query --query_vcf ${outVcf}.first.vcf --sqdb ${params.sawfishSvdb} ${params.svdbExtraArgs} > ${outVcf}
-    rm ${outVcf}.first.vcf"""
+    if (params.svdbInvInheritActive) {
+        steps << { src -> "python ${params.svdbInvInheritPy} ${src}" }
+    }
+    def lines = []
+    def src = inVcf
+    steps.eachWithIndex { step, i ->
+        def out = (i == steps.size() - 1) ? "${outVcf}" : "${outVcf}.step${i}.vcf"
+        lines << "${step(src)} > ${out}"
+        src = out
+    }
+    if (steps.size() > 1) {
+        lines << "rm ${outVcf}.step*.vcf"
+    }
+    return lines.join("\n    ")
 }

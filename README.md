@@ -187,6 +187,9 @@ svdb/) in every run.
                         (comma-separated, no dashes, e.g. overlap=0.8) or none to
                         switch it off
 --svdbExtraTag  [str]: Tag name of the extra query (default STRICT)
+--svdbInvInherit false: Do not give sawfish InvBreakpoint BNDs the OCC/FRQ of their
+                        INV record (default on; needs svdb_inv_inherit.py in
+                        lrsCustomTools svdb/)
 
 ### SLURM execution
 -profile slurm:         Run on the KG Vejle SLURM cluster
