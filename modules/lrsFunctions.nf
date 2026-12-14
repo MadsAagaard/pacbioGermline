@@ -94,7 +94,7 @@ def pbCallVersion(bin) {
  *   /data/shared/programmer/pblab-20261204-linux-x86_64  ->  '20261204'
  *   .../pblab-20261201b                                   ->  '20261201b'
  * Returns null when the path has no pblab-<YYYYMMDD[letter]> folder; main.nf stops
- * the run at launch with --addAssembly in that case (the release names the output folder).
+ * the run at launch (unless --skipAssembly) in that case (the release names the output folder).
  */
 def pblabRelease(dir) {
     def m = (dir ?: '').toString() =~ /pblab-(\d{8}[a-z]?)/

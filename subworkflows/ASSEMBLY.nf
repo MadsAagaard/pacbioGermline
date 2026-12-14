@@ -2,7 +2,7 @@
 nextflow.enable.dsl = 2
 
 /*
- * ASSEMBLY (TEST PHASE, --addAssembly): assembly-based calling.
+ * ASSEMBLY (TEST PHASE, default on; --skipAssembly): assembly-based calling.
  *
  *   HiFi uBAMs (hifi_reads.fofn) -> pbhifiasm (hap1 + hap2 contigs)
  *     -> contigs on the reference (pbalign --preset CONTIG)

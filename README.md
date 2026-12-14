@@ -150,23 +150,25 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipSTR       [bool]: Skip TRGT and Kivvi
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
 
-### pbCall (TEST PHASE)
---pbCall        [bool]: Also run pbCall on the HiFi BAM. Output:
-                        newToolsTest/pbCall_v<version>/. Needs params.pbCallBin
-                        (lrsShared). A pbCall failure does not stop the run.
+### pbCall (TEST PHASE, default on)
+Every run also runs pbCall on the HiFi BAM. Output:
+newToolsTest/pbCall_v<version>/. Needs params.pbCallBin (lrsShared).
+--skipPbCall    [bool]: Do not run pbCall on the HiFi BAM. --pbCall is no longer
+                        used (ignored with a warning).
 --pbCallArgs    [str]:  Extra pbCall arguments, e.g. "--regions chr20"
-                        (used by --addAssembly too)
+                        (used by the assembly route too)
 
-### Assembly route (TEST PHASE)
---addAssembly   [bool]: Assemble the HiFi reads (pbhifiasm), place the contigs and
-                        the reads on the reference through the contigs (pbalign),
-                        then run pbCall --asm-bam. Output:
+### Assembly route (TEST PHASE, default on)
+Every run assembles the HiFi reads (pbhifiasm), places the contigs and the reads
+on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
+--skipAssembly  [bool]: Do not run the assembly route. Output otherwise:
                         newToolsTest/assembly_pblab<release>_pbCall_v<version>/
                         (contig FASTA per haplotype, contigs on the reference,
                         VCF + TR/CNV reports, versions). Needs params.pblabDir and
                         params.pbCallBin (lrsShared) and <stem>.pai +
                         <stem>.contig.pai next to the genome FASTA. A failure does
-                        not stop the run. Independent of --pbCall.
+                        not stop the run. Independent of --skipPbCall.
+                        --addAssembly is no longer used (ignored with a warning).
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
 
 ### Tool versions (TEST PHASE)

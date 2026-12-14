@@ -1279,7 +1279,7 @@ process kivvi_d4z4 {
     """
 }
 
-// TEST PHASE: pbCall (--pbCall, default off). Unphased HiFi BAM, never the fail BAM.
+// TEST PHASE: pbCall (default on; --skipPbCall). Unphased HiFi BAM, never the fail BAM.
 // Binary from params.pbCallBin (lrsShared); output folder versioned by the build
 // (data.pbCallVersion, added in PRE_PHASING from the pbcall-v<x.y.z> install folder).
 // Failures are ignored (conf/germline.config section 8): a missing
@@ -1339,7 +1339,7 @@ process pbCall {
 // up to 2 threads. Outputs: <prefix>.kivvi.d4z4.{json,vcf,svg,bam(+bai)}; a sample
 // with no reads in D4Z4 gets the JSON and VCF only.
 //////////////////////////////////////////////////////////////////////////////
-// ASSEMBLY (TEST PHASE, --addAssembly): subworkflows/ASSEMBLY.nf
+// ASSEMBLY (TEST PHASE, default on; --skipAssembly): subworkflows/ASSEMBLY.nf
 // pblab tools from params.pblabDir/bin (lrsShared); reference indexes next to
 // params.genomeFasta (<stem>.pai, <stem>.contig.pai). All output in
 // newToolsTest/assembly_pblab<release>_pbCall_v<version>/, never in pbCall_v<version>/.

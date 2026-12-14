@@ -59,5 +59,5 @@ workflow PREPROCESS {
 
     emit:
     alignedFinal = alignedFinal_ch
-    hifiFofn     = create_fofn.out.hifiReads     // tuple(meta, hifi_reads.fofn); ASSEMBLY (--addAssembly)
+    hifiFofn     = create_fofn.out.hifiReads     // tuple(meta, hifi_reads.fofn); ASSEMBLY (default on)
 }
