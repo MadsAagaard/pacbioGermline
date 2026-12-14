@@ -116,10 +116,10 @@ workflow PRE_PHASING {
     }
 
     // -------------------------------------------------------------------------
-    // pbCall (TEST PHASE, --pbCall): same unphased HiFi BAM, runs next to
-    // DeepVariant / Sawfish; output only in newToolsTest/, nothing downstream.
+    // pbCall (TEST PHASE, default on; --skipPbCall): same unphased HiFi BAM, runs
+    // next to DeepVariant / Sawfish; output only in newToolsTest/, nothing downstream.
     // -------------------------------------------------------------------------
-    if (params.pbCall) {
+    if (!params.skipPbCall) {
         aligned
             .map { meta, aln -> tuple(meta, aln + [pbCallVersion: pbCallVersion(params.pbCallBin)]) }
             .set { pbcall_input_ch }

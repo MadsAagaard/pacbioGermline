@@ -16,16 +16,19 @@ def runDateTime  = new Date().format('yyMMdd HH:mm:ss')
 def runUser      = System.getenv('USER') ?: 'unknown'
 def runID        = "${runDate}.${runUser}"
 
-// pbCall (TEST PHASE): params.pbCallBin is only read when --pbCall is given.
-def pbCallText = params.pbCall
+// pbCall (TEST PHASE, default on): params.pbCallBin is read unless both --skipPbCall
+// and --skipAssembly are given.
+def runPbCall  = !params.skipPbCall
+def pbCallText = runPbCall
     ? "on (v${pbCallVersion(params.pbCallBin) ?: '?'})"
-    : 'off'
+    : 'off (--skipPbCall)'
 
-// Assembly route (TEST PHASE): params.pblabDir is only read when --addAssembly is given.
-def assemblyText = params.addAssembly
+// Assembly route (TEST PHASE, default on): params.pblabDir is read unless --skipAssembly is given.
+def runAssembly  = !params.skipAssembly
+def assemblyText = runAssembly
     ? "on (pblab ${pblabRelease(params.pblabDir) ?: '?'}, pbCall v${pbCallVersion(params.pbCallBin) ?: '?'}" +
       (params.addAssemblyLiftedBam ? ', lifted BAM published)' : ')')
-    : 'off'
+    : 'off (--skipAssembly)'
 
 def readModeText = params.failedReads ? 'fail reads only'
                  : params.hifiReads   ? 'HiFi only (TRGT runs without --fail-reads)'
@@ -84,8 +87,23 @@ if (params.aligned) {
     """.stripIndent()
 }
 
-if (params.pbCall || params.addAssembly) {
-    def flag = params.pbCall ? '--pbCall' : '--addAssembly'
+// --pbCall and --addAssembly are gone: both run by default.
+if (params.pbCall != null) {
+    log.warn """
+    --pbCall is no longer used and is ignored: pbCall runs by default.
+    Use --skipPbCall to switch it off.
+    """.stripIndent()
+}
+if (params.addAssembly != null) {
+    log.warn """
+    --addAssembly is no longer used and is ignored: the assembly route runs by
+    default. Use --skipAssembly to switch it off.
+    """.stripIndent()
+}
+
+if (runPbCall || runAssembly) {
+    def flag = runPbCall ? 'pbCall (default on; --skipPbCall to switch off)'
+                         : 'the assembly route (default on; --skipAssembly to switch off)'
     if (!params.pbCallBin) {
         exit 1, """
         CONFIG ERROR: ${flag} needs params.pbCallBin (set in lrsShared).
@@ -104,16 +122,17 @@ if (params.pbCall || params.addAssembly) {
     }
 }
 
-// Assembly route (TEST PHASE): pblab install + both reference indexes must exist.
-if (params.addAssembly) {
+// Assembly route (TEST PHASE, default on): pblab install + both reference indexes must exist.
+if (runAssembly) {
     if (!params.pblabDir) {
         exit 1, """
-        CONFIG ERROR: --addAssembly needs params.pblabDir (set in lrsShared).
+        CONFIG ERROR: the assembly route needs params.pblabDir (set in lrsShared).
+        Use --skipAssembly to run without it.
         """.stripIndent()
     }
     if (!pblabRelease(params.pblabDir)) {
         exit 1, """
-        CONFIG ERROR: --addAssembly: no release in params.pblabDir '${params.pblabDir}'.
+        CONFIG ERROR: assembly route: no release in params.pblabDir '${params.pblabDir}'.
         Expected .../pblab-<YYYYMMDD>[...] (the release names the output folder).
         """.stripIndent()
     }
@@ -126,7 +145,8 @@ if (params.addAssembly) {
     def pblabMissing = pblabNeeded.findAll { !file(it.toString()).exists() }
     if (pblabMissing) {
         exit 1, """
-        CONFIG ERROR: --addAssembly: missing ${pblabMissing.join(', ')}
+        CONFIG ERROR: assembly route: missing ${pblabMissing.join(', ')}
+        (use --skipAssembly to run without the assembly route)
         Indexes are built by hand next to the genome FASTA, once per pblab release:
           pbalign index <fasta> <stem>.pai
           pbalign index --preset CONTIG <fasta> <stem>.contig.pai
@@ -134,8 +154,8 @@ if (params.addAssembly) {
     }
 }
 
-if (params.addAssemblyLiftedBam && !params.addAssembly) {
-    log.warn "--addAssemblyLiftedBam is ignored without --addAssembly."
+if (params.addAssemblyLiftedBam && !runAssembly) {
+    log.warn "--addAssemblyLiftedBam is ignored with --skipAssembly."
 }
 
 if (params.allReads) {
@@ -424,9 +444,9 @@ workflow {
 
     PRE_PHASING(PREPROCESS.out.alignedFinal)
 
-    // Assembly route (TEST PHASE, --addAssembly): same HiFi reads, next to PRE_PHASING;
-    // output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
-    if (params.addAssembly) {
+    // Assembly route (TEST PHASE, default on; --skipAssembly): same HiFi reads, next to
+    // PRE_PHASING; output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
+    if (!params.skipAssembly) {
         ASSEMBLY(PREPROCESS.out.hifiFofn)
     }
 
@@ -531,8 +551,49 @@ workflow.onComplete {
     // can finish. That is only acceptable if the skip is recorded somewhere a
     // human will see it.
     //def failed = (workflow.stats.failedCount ?: 0) + (workflow.stats.ignoredCount ?: 0)
-    def failed = workflow.stats.ignoredCount ?: 0
+    // Ignored tasks are split by process: test-phase processes
+    // (params.testPhaseProcesses, conf/germline.config section 8) are listed in
+    // TEST_PHASE_FAILED_TASKS.txt and do not hold back the mirror; any other
+    // ignored task (errorMode 'cohort') still writes FAILED_TASKS.txt and stops it.
+    // If the per-process counts cannot be read, every ignored task counts as
+    // failed (the behavior before this split).
+    def failed           = workflow.stats.ignoredCount ?: 0
+    def failedByProcess  = [:]
+    def testFailedByProc = [:]
+    try {
+        def testPhase = (params.testPhaseProcesses ?: []) as List
+        workflow.stats.processes.findAll { it.ignored > 0 }.each { rec ->
+            def simpleName = rec.name.toString().tokenize(':').last()
+            if (simpleName in testPhase) testFailedByProc[rec.name] = rec.ignored
+            else                         failedByProcess[rec.name]  = rec.ignored
+        }
+        failed = (failedByProcess.values().sum() ?: 0) as int
+    }
+    catch (Exception e) {
+        log.warn "Could not read per-process task counts (${e.message}); every ignored task counts as failed."
+        failedByProcess  = [:]
+        testFailedByProc = [:]
+    }
+    def testFailed = (testFailedByProc.values().sum() ?: 0) as int
 
+    if (testFailed > 0) {
+        try {
+            def f = file("${params.outputDirBase}/runInfo/${params.dateStamp}_${params.ssBase}/TEST_PHASE_FAILED_TASKS.txt")
+            f.parent.mkdirs()
+            f.text = """\
+                Run          : ${workflow.runName}
+                Test-phase tasks that failed and were ignored (output only in newToolsTest/):
+                ${testFailedByProc.collect { k, v -> "${k}: ${v}" }.join('\n                ')}
+
+                These do not affect the clinical output and do not stop the mirror.
+                Per-task detail is in the trace file under NextflowReports/.
+                """.stripIndent()
+            log.warn "*** ${testFailed} test-phase task(s) failed and were ignored — see ${f} (mirror not affected) ***"
+        }
+        catch (Exception e) {
+            log.warn "Could not write TEST_PHASE_FAILED_TASKS.txt: ${e.message}"
+        }
+    }
 
     if (failed > 0) {
         try {
@@ -545,6 +606,8 @@ workflow.onComplete {
                 Failed       : ${workflow.stats.failedCount}
                 Ignored      : ${workflow.stats.ignoredCount}
                 Error mode   : ${params.errorMode}
+                Processes    : ${failedByProcess ? failedByProcess.collect { k, v -> "${k}: ${v}" }.join(', ') : 'not available'}
+                Test phase   : ${testFailed} ignored test-phase task(s), see TEST_PHASE_FAILED_TASKS.txt
 
                 Per-task detail is in the trace file under NextflowReports/.
                 Output for the affected samples is INCOMPLETE and must not be
