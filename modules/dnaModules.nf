@@ -2233,7 +2233,7 @@ process germline_circos {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/customReports/germlineCircos/"},
         mode: 'copy',
-        pattern: "*.germlineCircos.{png,svg,cnvs.tsv,svs.tsv}")
+        pattern: "*.germlineCircos.{png,svg,cnvs.tsv,svs.tsv,depthdev.tsv}")
 
     input:
     tuple val(meta), val(data)      // data: depthBw, copynum, svdbVcf, dvVcf, summaryJson
@@ -2243,6 +2243,7 @@ process germline_circos {
     tuple val(meta), path("*.germlineCircos.json"),     emit: json
     tuple val(meta), path("*.germlineCircos.cnvs.tsv"), emit: cnvs
     tuple val(meta), path("*.germlineCircos.svs.tsv"),  emit: svs
+    tuple val(meta), path("*.germlineCircos.depthdev.tsv"), emit: depthdev, optional: true   // germline_circos >= 0.4.0
     tuple val(meta), path("*.germlineCircos.png"),      emit: png, optional: true
     tuple val(meta), path("*.germlineCircos.svg"),      emit: svg, optional: true
 
