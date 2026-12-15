@@ -41,6 +41,7 @@ workflow POST_PHASING {
     mosdepth
     mosdepthSummary
     nanoStat
+    assemblyQc                // tuple(meta, assemblyQC.json); empty with --skipAssembly (summary section 06)
 
     main:
 
@@ -118,7 +119,18 @@ workflow POST_PHASING {
             whatshap: whatshap
             ])
     }
-    .set { clinical_summary_inputs_ch }
+    .set { clinical_summary_base_ch }
+
+    // Section 06 (assembly QC, TEST PHASE). Joined on meta.id with remainder: a sample whose
+    // assembly route failed (test-phase failures are ignored) still gets its summary, with
+    // assemblyQc null (the report shows it as missing); right-only items cannot occur but are
+    // dropped. A matched sample's summary waits for its own assembly_qc only.
+    clinical_summary_base_ch
+        .map { meta, data -> tuple(meta.id, meta, data) }
+        .join(assemblyQc.map { meta, json -> tuple(meta.id, json) }, remainder: true)
+        .filter { row -> row[1] instanceof Map }        // right-only rows are [id, null, json]
+        .map { row -> tuple(row[1], row[2] + [assemblyQc: row[3]]) }
+        .set { clinical_summary_inputs_ch }
 
     collect_germline_summary(clinical_summary_inputs_ch)
 

@@ -8,6 +8,7 @@ nextflow.enable.dsl = 2
  *     -> contigs on the reference (pbalign --preset CONTIG)
  *     -> lift: the same reads placed on the reference through the contigs
  *     -> pbCall --asm-bam on the lifted reads
+ *   contigs on the reference -> assembly_qc (report section 06 of the germline summary)
  *
  * Runs next to PRE_PHASING on the same reads and feeds nothing downstream.
  * Output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/,
@@ -19,6 +20,7 @@ nextflow.enable.dsl = 2
 include {
         assembly_pbhifiasm;
         assembly_contigs;
+        assembly_qc;
         assembly_lift;
         assembly_pbCall;
         } from "../modules/dnaModules.nf"
@@ -47,7 +49,9 @@ workflow ASSEMBLY {
     assembly_pbhifiasm(assembly_input_ch)
 
     assembly_pbhifiasm.out.contigs
-        .map { meta, data, hap1Fa, hap2Fa -> tuple(meta, data + [hap1Fa: hap1Fa, hap2Fa: hap2Fa]) }
+        .map { meta, data, hap1Fa, hap2Fa, versions ->
+            tuple(meta, data + [hap1Fa: hap1Fa, hap2Fa: hap2Fa, versions: versions])
+        }
         .set { contigs_ch }
 
     // 2. Contigs on the reference + index of hap1 + hap2 (for the lift)
@@ -58,6 +62,9 @@ workflow ASSEMBLY {
             tuple(meta, data + [hap1Bam: hap1Bam, hap2Bam: hap2Bam, contigsPai: contigsPai])
         }
         .set { lift_input_ch }
+
+    // 2b. Assembly QC on the contigs and their alignments (germline summary section 06)
+    assembly_qc(lift_input_ch)
 
     // 3. Lift: the reads on the reference through their contigs
     assembly_lift(lift_input_ch)
@@ -71,4 +78,5 @@ workflow ASSEMBLY {
 
     emit:
     asmPbCall = assembly_pbCall.out.pbcall
+    asmQc     = assembly_qc.out.json        // tuple(meta, <prefix>.assemblyQC.json)
 }

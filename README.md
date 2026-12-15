@@ -169,6 +169,10 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         <stem>.contig.pai next to the genome FASTA. A failure does
                         not stop the run. Independent of --skipPbCall.
                         --addAssembly is no longer used (ignored with a warning).
+                        Assembly QC (assembly_qc, lrsCustomTools assemblyQC/):
+                        <prefix>.assemblyQC.json + .assemblyQC.callable.bed in
+                        the same folder, shown as section 06 of the germline
+                        summary (missing there when the route failed).
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
 
 ### Tool versions (TEST PHASE)
