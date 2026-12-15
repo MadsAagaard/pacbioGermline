@@ -446,8 +446,10 @@ workflow {
 
     // Assembly route (TEST PHASE, default on; --skipAssembly): same HiFi reads, next to
     // PRE_PHASING; output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
+    def assemblyQc_ch = Channel.empty()
     if (!params.skipAssembly) {
         ASSEMBLY(PREPROCESS.out.hifiFofn)
+        assemblyQc_ch = ASSEMBLY.out.asmQc
     }
 
     hiPhaseTwoAln(PRE_PHASING.out.hiphaseInput)
@@ -478,7 +480,8 @@ workflow {
         PRE_PHASING.out.sawfish_depth_bw,
         PRE_PHASING.out.mosdepth,
         PRE_PHASING.out.mosdepthSummary,
-        PRE_PHASING.out.nanoStat
+        PRE_PHASING.out.nanoStat,
+        assemblyQc_ch
     )
 
     if (params.hpo) {

@@ -1362,7 +1362,8 @@ process assembly_pbhifiasm {
     output:
     tuple val(meta), val(data),
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap1.contigs.fa"),
-          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap2.contigs.fa"), emit: contigs
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap2.contigs.fa"),
+          path("${meta.id}.assembly.versions.txt"), emit: contigs
     tuple val(meta),
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.contigs.fa.gz*"),
           path("${meta.id}.assembly.versions.txt"), emit: published
@@ -1452,6 +1453,47 @@ process assembly_contigs {
     contigs.pai
 
     [ -s contigs.pai ] || { echo "assembly_contigs: contigs.pai is missing or empty" >&2; exit 1; }
+    """
+}
+
+
+// Assembly QC (report section 06): contiguity, reference coverage per haplotype,
+// diploid callable regions, clinical loci and rearrangement / gap flags, from the
+// contigs and their alignments only (lrsCustomTools assemblyQC/assembly_qc.py,
+// python3 + pysam: the whatshap env). Minutes per sample; the N gaps are read
+// from params.genomeFasta on every run (no cache file next to the genome).
+process assembly_qc {
+    tag "$meta.id"
+    label "low"
+    conda "${params.condaEnvs.whatshap}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        mode: 'copy',
+        pattern: "*.assemblyQC.{json,callable.bed}")
+
+    input:
+    tuple val(meta), val(data)
+
+    output:
+    tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblyQC.json"), emit: json
+    path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblyQC.callable.bed"), emit: callable
+
+    script:
+    def prefix = prefixHifi(meta)
+    """
+    python3 ${params.assemblyQcPy} \
+    --sample ${meta.id} \
+    --hap1-fai ${data.hap1Fa} \
+    --hap2-fai ${data.hap2Fa} \
+    --hap1-bam ${data.hap1Bam} \
+    --hap2-bam ${data.hap2Bam} \
+    --reference ${params.genomeFasta} \
+    --loci-bed ${params.assemblyQcLoci} \
+    --cytobands ${params.assemblyQcCytobands} \
+    --segdups ${params.assemblyQcSegdups} \
+    --versions ${data.versions} \
+    --out ${prefix}
     """
 }
 
@@ -2186,6 +2228,10 @@ process collect_germline_summary {
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    // Section 06 (assembly QC, TEST PHASE): no flag with --skipAssembly (the report says the
+    // route did not run); NO_ASSEMBLY_QC when the route ran but produced no QC for this
+    // sample (a step failed and was ignored), which the report shows as missing.
+    def asmQc  = params.skipAssembly ? '' : "--assembly-qc ${data.assemblyQc ?: 'NO_ASSEMBLY_QC'}"
     """
     python3 ${params.germlineSummaryPy} \
         --qc-thresholds       ${params.germlineQcThresholds} \
@@ -2205,6 +2251,7 @@ process collect_germline_summary {
         --sawfish-copynum     ${data.sawfishCopynum} \
         --sawfish-vcf         ${data.sawfishVcf} \
         --pws-as-intervals    ${params.germlinePwsAsIntervals} \
+        ${asmQc} \
         --regions             smn1,pms2,rccx \
         --html-template       ${params.germlineSummaryHtml} \
         --output              ${meta.id}.${params.genomeVersion}.${params.tagHifi}.summaryGermline
