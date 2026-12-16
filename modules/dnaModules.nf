@@ -2356,6 +2356,10 @@ process collect_germline_summary {
     // Section 07 (repeat expansions, TEST PHASE): same pattern for the STR report JSON
     // (needs germline_dna_summary.py >= 261217 for --str-report).
     def strRep = (params.skipSTR || params.skipStrReport) ? '' : "--str-report ${data.strReport ?: 'NO_STR_REPORT'}"
+    // Sections 08 (FSHD, Kivvi 1.1 report) and 09 (MUC1 VNTR screen), TEST PHASE: same pattern
+    // (needs germline_dna_summary.py >= 261218 for --kivvi-report and --muc1-vntr).
+    def kivvi  = params.skipKivvi11 ? '' : "--kivvi-report ${data.kivviReport ?: 'NO_KIVVI_REPORT'}"
+    def muc1   = (params.skipAssembly || params.skipMuc1Vntr) ? '' : "--muc1-vntr ${data.muc1Vntr ?: 'NO_MUC1_VNTR'}"
     """
     python3 ${params.germlineSummaryPy} \
         --qc-thresholds       ${params.germlineQcThresholds} \
@@ -2378,6 +2382,8 @@ process collect_germline_summary {
         --pws-as-intervals    ${params.germlinePwsAsIntervals} \
         ${asmQc} \
         ${strRep} \
+        ${kivvi} \
+        ${muc1} \
         --regions             smn1,pms2,rccx \
         --html-template       ${params.germlineSummaryHtml} \
         --output              ${meta.id}.${params.genomeVersion}.${params.tagHifi}.summaryGermline

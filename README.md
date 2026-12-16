@@ -29,8 +29,8 @@ There is no merged all-reads alignment and no `extracthifi` step.
 - Complex SV visualisation (SVTopo)
 - In-house allele frequency annotation of SVs (SVDB)
 - Repeat expansions (TRGT v4 + v5; disease loci and genome-wide adotto catalog)
-- Repeat contraction (Kivvi 1.0; TEST PHASE: Kivvi 1.1 + D4Z4 / FSHD report in `newToolsTest/`)
-- MUC1 coding-VNTR frameshift screen (TEST PHASE, research use: card in `newToolsTest/customReports/`)
+- Repeat contraction (Kivvi 1.0; TEST PHASE: Kivvi 1.1 + D4Z4 / FSHD report in `newToolsTest/`, also section 08 of the germline DNA summary)
+- MUC1 coding-VNTR frameshift screen (TEST PHASE, research use: card in `newToolsTest/customReports/`, also section 09 of the germline DNA summary)
 - Disease STR report (TEST PHASE): TRGT 5.1 + TRGT 4 disease loci with benign / intermediate / pathogenic
   classes (local KG Vejle cutoffs first, then STRchive v2.28.0) in `newToolsTest/customReports/<prefix>.strReport.html`;
   section 07 of the germline DNA summary links to it. Cutoff files: `params.strCutoffs`, `params.strchiveLoci`
