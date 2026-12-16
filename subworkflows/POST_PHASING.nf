@@ -42,6 +42,7 @@ workflow POST_PHASING {
     nanoStat
     assemblyQc                // tuple(meta, assemblyQC.json); empty with --skipAssembly (summary section 06)
     strReport                 // tuple(meta, strReport.json); empty with --skipSTR / --skipStrReport (summary section 07)
+    muc1Vntr                  // tuple(meta, muc1VNTR.json); empty with --skipAssembly / --skipMuc1Vntr (summary section 09)
 
     main:
 
@@ -87,6 +88,17 @@ workflow POST_PHASING {
         .set { phasedSawfishAF10 }
 
     svTopo_filtered(phasedSawfishAF10)
+
+    //------ Kivvi 1.1 D4Z4 + FSHD report (TEST PHASE, next to Kivvi 1.0) -------------------------
+    // Failures are ignored (conf/germline.config section 8): a missing *.kivviReport.html
+    // in newToolsTest/customReports/ means Kivvi 1.1 or the report failed for that sample.
+    // Runs before the clinical summary, which shows the report JSON as section 08.
+    def kivviJson_ch = Channel.empty()
+    if (!params.skipKivvi11) {
+        kivvi_d4z4_v11(phasedAll)
+        kivvi_report(kivvi_d4z4_v11.out.d4z4)
+        kivviJson_ch = kivvi_report.out.json
+    }
 
     //------ clinical summary (html channel) ------------------------------------------------------
 
@@ -138,6 +150,17 @@ workflow POST_PHASING {
         .join(strReport.map { meta, json -> tuple(meta.id, json) }, remainder: true)
         .filter { row -> row[1] instanceof Map }
         .map { row -> tuple(row[1], row[2] + [strReport: row[3]]) }
+        // Section 08 (FSHD, Kivvi 1.1 report, TEST PHASE) and section 09 (MUC1 VNTR screen,
+        // TEST PHASE): same remainder joins; a failed or skipped step leaves the key null and
+        // the summary shows the section as missing.
+        .map { meta, data -> tuple(meta.id, meta, data) }
+        .join(kivviJson_ch.map { meta, json -> tuple(meta.id, json) }, remainder: true)
+        .filter { row -> row[1] instanceof Map }
+        .map { row -> tuple(row[1], row[2] + [kivviReport: row[3]]) }
+        .map { meta, data -> tuple(meta.id, meta, data) }
+        .join(muc1Vntr.map { meta, json -> tuple(meta.id, json) }, remainder: true)
+        .filter { row -> row[1] instanceof Map }
+        .map { row -> tuple(row[1], row[2] + [muc1Vntr: row[3]]) }
         .set { clinical_summary_inputs_ch }
 
     collect_germline_summary(clinical_summary_inputs_ch)
@@ -166,15 +189,6 @@ workflow POST_PHASING {
         .set { germline_circos_inputs_ch }
 
         germline_circos(germline_circos_inputs_ch)
-    }
-
-
-    //------ Kivvi 1.1 D4Z4 + FSHD report (TEST PHASE, next to Kivvi 1.0) -------------------------
-    // Failures are ignored (conf/germline.config section 8): a missing *.kivviReport.html
-    // in newToolsTest/customReports/ means Kivvi 1.1 or the report failed for that sample.
-    if (!params.skipKivvi11) {
-        kivvi_d4z4_v11(phasedAll)
-        kivvi_report(kivvi_d4z4_v11.out.d4z4)
     }
 
 

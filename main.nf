@@ -478,6 +478,7 @@ workflow {
 
     // MUC1 VNTR frameshift screen (TEST PHASE, needs the assembly; --skipMuc1Vntr). Joined on
     // meta.id: a sample whose assembly route failed gets no MUC1 card (inner join).
+    def muc1Json_ch = Channel.empty()      // tuple(meta, muc1VNTR.json) for summary section 09
     if (!params.skipAssembly && !params.skipMuc1Vntr) {
         phasedAll
             .map { meta, data -> tuple(meta.id, meta, data) }
@@ -490,6 +491,7 @@ workflow {
             }
             .set { muc1_input_ch }
         muc1_vntr(muc1_input_ch)
+        muc1Json_ch = muc1_vntr.out.json
     }
 
     POST_PHASING(
@@ -501,7 +503,8 @@ workflow {
         PRE_PHASING.out.mosdepthSummary,
         PRE_PHASING.out.nanoStat,
         assemblyQc_ch,
-        PRE_PHASING.out.strReport
+        PRE_PHASING.out.strReport,
+        muc1Json_ch
     )
 
     if (params.hpo) {
