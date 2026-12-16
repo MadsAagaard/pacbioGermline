@@ -9,13 +9,12 @@ include {
         kivvi_d4z4;
         kivvi_d4z4_v11;
         kivvi_report;
-        pbCPGtools;
         paraphase;
         paraphase4;
         starphase;
-        methBat;
         methBatNEW_profile_single;
         methBatNEW_pileup;
+        methBatNEW_bigwig;
         multiQC;
         cramino;
         nanoStat;
@@ -45,11 +44,9 @@ workflow POST_PHASING {
 
     main:
 
-    pbCPGtools(phasedAll)
-    methBat(pbCPGtools.out)
-
     methBatNEW_pileup(phasedAll)
     methBatNEW_profile_single(methBatNEW_pileup.out.mC5)
+    methBatNEW_bigwig(methBatNEW_pileup.out.mC5)
 
     cramino(phasedAll)
     mitorsaw(phasedAll)

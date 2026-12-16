@@ -1913,81 +1913,6 @@ process exo14_2508_SV {
 /////// ------- METHYLATION ------- ///////////////
 ///////////////////////////////////////////////////
 
-process pbCPGtools {
-    tag "$meta.id"
-    label "medium"
-    conda "${params.condaEnvs.pbCPGtools}"
-
-    publishDir (
-        path: {"${params.outBase(meta)}/specialAnalysis/methylation/BigWigBed/"},
-        mode: 'copy',
-        pattern: "*.methylation.{hap1,hap2,combined}.*")
-
-    publishDir (
-        path: "${params.lrsStorage}/methylation/pbCpGtools/${meta.id}/",
-        mode: 'copy',
-        pattern: "*.bed.*",
-        enabled: !params.latestVersions)
-
-    input:
-    tuple val(meta), val(data)
-
-    output:
-    tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.hiphase.methylation*")
-
-    script:
-    """
-    aligned_bam_to_cpg_scores \
-    --bam ${data.bam} \
-    --output-prefix ${meta.id}.${params.genomeVersion}.${params.tagHifi}.hiphase.methylation
-    """
-}
-
-process methBat {
-    tag "$meta.id"
-    label "medium"
-    conda "${params.condaEnvs.methbat}"
-
-    publishDir (
-        path:{"${params.outBase(meta)}/specialAnalysis/methylation/"},
-        mode: 'copy')
-
-    publishDir (
-        path: "${params.lrsStorage}/methylation/methBatProfiles/",
-        mode: 'copy',
-        pattern: "*.profile",
-        enabled: !params.latestVersions)
-
-    input:
-    tuple val(meta), path(data)
-
-    output:
-    tuple val(meta), path("*.met.*")
-
-    script:
-    def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
-    """
-    methbat segment \
-    --input-prefix ${prefix}.hiphase.methylation \
-    --output-prefix ${prefix}.met.segments
-
-    methbat profile \
-    --input-prefix ${prefix}.hiphase.methylation \
-    --input-regions ${params.methBackground} \
-    --output-region-profile ${prefix}.met.profile
-
-    methbat profile \
-    --input-prefix ${prefix}.hiphase.methylation \
-    --input-regions ${params.methBackgroundLocal} \
-    --output-region-profile ${prefix}.met.profileLOCAL
-
-    methbat report \
-    --input-prefix ${prefix}.hiphase.methylation \
-    --input-regions ${params.methICRegions} \
-    --output-report ${prefix}.met.imprintingReport.tsv
-    """
-}
-
 process methBatNEW_pileup {
     tag "$meta.id"
     label "intermediateCPU"
@@ -2079,6 +2004,47 @@ process methBatNEW_profile_single {
     --input-pileup ${data} \
     --input-regions ${params.methICRegions} \
     --output-report ${prefix}.met.5mC.imprintingReport.tsv
+    """
+}
+
+
+// pb-CpG-tools-style IGV tracks (combined / hap1 / hap2 bigWig) from the MethBat 5mC pileup,
+// replacing the bigWigs pb-CpG-tools used to write to specialAnalysis/methylation/BigWigBed/.
+// One track per pileup `type` (Total -> combined, hap1, hap2), value = mod_score (0-100 %).
+// From MethBat 1.1 on, hap rows exist only where one phase set dominates, so the hap tracks have
+// gaps at phase-block overlaps; an unphased sample gets the combined track only.
+process methBatNEW_bigwig {
+    tag "$meta.id"
+    label "low"
+    conda "${params.condaEnvs.ucscBigWig}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/specialAnalysis/methylationNEW/5mC_bigwig/"},
+        mode: 'copy',
+        pattern: "*.5mC.{combined,hap1,hap2}.bw")
+
+    input:
+    tuple val(meta), path(pileup), path(tbi)
+
+    output:
+    tuple val(meta), path("*.5mC.{combined,hap1,hap2}.bw"),    emit: bigwig
+
+    script:
+    def prefix = "${meta.id}.${params.genomeVersion}.${params.tagHifi}"
+    """
+    cut -f1,2 ${params.genomeFasta}.fai > chrom.sizes
+
+    for track in Total hap1 hap2; do
+        name=\$track
+        if [ "\$track" = "Total" ]; then name=combined; fi
+        zcat ${pileup} \\
+        | awk -F'\\t' -v OFS='\\t' -v t=\$track '!/^#/ && \$8==t {print \$1,\$2,\$3,\$7}' \\
+        | LC_ALL=C sort -k1,1 -k2,2n -S 1G -T . > \$name.bedgraph
+        if [ -s \$name.bedgraph ]; then
+            bedGraphToBigWig \$name.bedgraph chrom.sizes ${prefix}.5mC.\$name.bw
+        fi
+        rm -f \$name.bedgraph
+    done
     """
 }
 
