@@ -16,6 +16,7 @@ include {
         trgt5_diseaseSTRs;
         trgt5_diseaseSTRs_plots;
         trgt5_diseaseSTRs_plots_meth;
+        str_disease_report;
         mosdepthROI;
         nanoStat;
         pbCall;
@@ -40,6 +41,7 @@ workflow PRE_PHASING {
     sawfish_depth_bw_ch  = Channel.empty()
     str4_vcf_ch          = Channel.empty()
     str5_adotto_vcf_ch   = Channel.empty()
+    str_report_ch        = Channel.empty()
     mosdepth_ch          = Channel.empty()
     nanostat_ch          = Channel.empty()
     hiphase_input_ch     = Channel.empty()
@@ -113,6 +115,32 @@ workflow PRE_PHASING {
 
         trgt5_diseaseSTRs_plots(trgt5_plot_ch)
         trgt5_diseaseSTRs_plots_meth(trgt5_plot_ch)
+
+        // --- Disease STR report (TEST PHASE, --skipStrReport) -----------------
+        // TRGT 5.1 primary, TRGT 4 alongside; classes from the local cutoff TSV, then
+        // STRchive. Waits for the four plot tasks so it links only plots that exist
+        // (the plot processes are not test phase, so under errorMode strict they either
+        // finish or stop the run; a plain join cannot drop a sample here).
+        if (!params.skipStrReport) {
+            trgt5_diseaseSTRs.out.trgt_full
+                .map { meta, bam, bai, vcf, tbi -> tuple(meta, vcf) }
+                .join(trgt4_diseaseSTRs.out.str4_vcf.map { meta, vcf, tbi -> tuple(meta, vcf) })
+                .join(trgt4_diseaseSTRs_plots.out.plots)
+                .join(trgt4_diseaseSTRs_plots_meth.out.plots)
+                .join(trgt5_diseaseSTRs_plots.out.plots)
+                .join(trgt5_diseaseSTRs_plots_meth.out.plots)
+                .map { meta, vcf5, vcf4, p4, p4meth, p5, p5meth ->
+                    tuple(meta, [
+                        trgt5Vcf : vcf5,
+                        trgt4Vcf : vcf4,
+                        plots    : [p4, p4meth, p5, p5meth].flatten().collect { f -> f.name }
+                    ])
+                }
+                .set { str_report_input_ch }
+
+            str_disease_report(str_report_input_ch)
+            str_report_ch = str_disease_report.out.json      // tuple(meta, <prefix>.strReport.json)
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -169,4 +197,5 @@ workflow PRE_PHASING {
     mosdepthSummary            = mosdepthROI.out.summary
     nanoStat                 = nanostat_ch
     hiphaseInput             = hiphase_input_ch
+    strReport                = str_report_ch          // empty with --skipSTR / --skipStrReport
 }

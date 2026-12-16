@@ -932,7 +932,7 @@ process trgt4_diseaseSTRs_plots {
     tuple val(meta), val(data)
 
     output:
-    tuple val(meta), path("*.{pdf,png,svg}")
+    tuple val(meta), path("*.{pdf,png,svg}"), emit: plots
 
     script:
     def geneList = params.puretargetPlotGenes.join(' ')
@@ -974,7 +974,7 @@ process trgt4_diseaseSTRs_plots_meth {
     tuple val(meta), val(data)
 
     output:
-    tuple val(meta), path("*.{pdf,png,svg}")
+    tuple val(meta), path("*.{pdf,png,svg}"), emit: plots
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.strTag}"
@@ -1192,7 +1192,7 @@ process trgt5_diseaseSTRs_plots {
     tuple val(meta), val(data)
 
     output:
-    tuple val(meta), path("*.{pdf,png,svg}")
+    tuple val(meta), path("*.{pdf,png,svg}"), emit: plots
 
     script:
     def geneList = params.puretargetPlotGenes.join(' ')
@@ -1234,7 +1234,7 @@ process trgt5_diseaseSTRs_plots_meth {
     tuple val(meta), val(data)
 
     output:
-    tuple val(meta), path("*.{pdf,png,svg}")
+    tuple val(meta), path("*.{pdf,png,svg}"), emit: plots
 
     script:
     def prefix = "${meta.id}.${params.genomeVersion}.${params.strTag}.trgt5"
@@ -1260,6 +1260,75 @@ process trgt5_diseaseSTRs_plots_meth {
     --show meth \
     --max-allele-reads 75 \
     -o FXS_FMR1.${prefix}.METH.waterfall.pdf
+    """
+}
+
+process str_disease_report {
+    // TEST PHASE (--skipStrReport): per-sample report of the TRGT disease STR loci with
+    // benign / intermediate / pathogenic classes. Cutoffs: local KG Vejle TSV first, then the
+    // pinned STRchive release, else sizes only (lrsCustomTools summaryScripts/strReport/).
+    // TRGT 5.1 is primary, TRGT 4 is shown alongside. Plot links are relative to
+    // newToolsTest/customReports/, so they work there and not in the lrsStorage copy.
+    label "low"
+    tag "$meta.id"
+    conda "${params.condaEnvs.somaticSummaryEnv}"        // python3 only (stdlib)
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/"},
+        mode: 'copy',
+        pattern: "*.strReport.html")
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/json/"},
+        mode: 'copy',
+        pattern: "*.strReport.json")
+
+    publishDir (
+        path: "${params.lrsStorage}/clinicalSummaries/germline/json/",
+        mode: 'copy',
+        pattern: "*.strReport.json",
+        enabled: !params.latestVersions)
+
+    publishDir (
+        path: "${params.lrsStorage}/clinicalSummaries/germline/html/",
+        mode: 'copy',
+        pattern: "*.strReport.html",
+        enabled: !params.latestVersions)
+
+    input:
+    tuple val(meta), val(data)      // [trgt5Vcf, trgt4Vcf (or null), plots: [published plot file names]]
+
+    output:
+    tuple val(meta), path("*.strReport.json"), emit: json
+    tuple val(meta), path("*.strReport.html"), emit: html
+
+    script:
+    def prefix   = "${meta.id}.${params.genomeVersion}.${params.tagHifi}.strReport"
+    def pipeline = "pacbioGermline ${workflow.revision ?: workflow.commitId ?: 'local'}"
+    def trgt4    = data.trgt4Vcf ? "--trgt4-vcf ${data.trgt4Vcf}" : ""
+    def plots    = (data.plots ?: []).collect { it.toString() }.sort().join('\n')   // published plot names, one per line
+    """
+    cat > plots.txt <<'END_PLOTS'
+${plots}
+END_PLOTS
+
+    python3 ${params.strReportPy} \
+        --sample-id   ${meta.id} \
+        --case-id     ${meta.rekv} \
+        --sex         ${meta.sex} \
+        --trgt5-vcf   ${data.trgt5Vcf} \
+        ${trgt4} \
+        --catalog     ${params.trDiseaseCatalog} \
+        --cutoffs     ${params.strCutoffs} \
+        --strchive    ${params.strchiveLoci} \
+        --plots       plots.txt \
+        --plot-link   trgt4=../../repeatExpansions/TRGT/Plots \
+        --plot-link   trgt4_meth=../../repeatExpansions/TRGT/METHplots \
+        --plot-link   trgt5=../repeatExpansions/TRGT5/Plots \
+        --plot-link   trgt5_meth=../repeatExpansions/TRGT5/METHplots \
+        --pipeline    '${pipeline}' \
+        --template    ${params.strReportHtml} \
+        --output      ${prefix}
     """
 }
 
@@ -2282,6 +2351,9 @@ process collect_germline_summary {
     // route did not run); NO_ASSEMBLY_QC when the route ran but produced no QC for this
     // sample (a step failed and was ignored), which the report shows as missing.
     def asmQc  = params.skipAssembly ? '' : "--assembly-qc ${data.assemblyQc ?: 'NO_ASSEMBLY_QC'}"
+    // Section 07 (repeat expansions, TEST PHASE): same pattern for the STR report JSON
+    // (needs germline_dna_summary.py >= 261217 for --str-report).
+    def strRep = (params.skipSTR || params.skipStrReport) ? '' : "--str-report ${data.strReport ?: 'NO_STR_REPORT'}"
     """
     python3 ${params.germlineSummaryPy} \
         --qc-thresholds       ${params.germlineQcThresholds} \
@@ -2303,6 +2375,7 @@ process collect_germline_summary {
         --variant-vcf         ${data.dvVcf} \
         --pws-as-intervals    ${params.germlinePwsAsIntervals} \
         ${asmQc} \
+        ${strRep} \
         --regions             smn1,pms2,rccx \
         --html-template       ${params.germlineSummaryHtml} \
         --output              ${meta.id}.${params.genomeVersion}.${params.tagHifi}.summaryGermline

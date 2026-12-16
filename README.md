@@ -31,6 +31,9 @@ There is no merged all-reads alignment and no `extracthifi` step.
 - Repeat expansions (TRGT v4 + v5; disease loci and genome-wide adotto catalog)
 - Repeat contraction (Kivvi 1.0; TEST PHASE: Kivvi 1.1 + D4Z4 / FSHD report in `newToolsTest/`)
 - MUC1 coding-VNTR frameshift screen (TEST PHASE, research use: card in `newToolsTest/customReports/`)
+- Disease STR report (TEST PHASE): TRGT 5.1 + TRGT 4 disease loci with benign / intermediate / pathogenic
+  classes (local KG Vejle cutoffs first, then STRchive v2.28.0) in `newToolsTest/customReports/<prefix>.strReport.html`;
+  section 07 of the germline DNA summary links to it. Cutoff files: `params.strCutoffs`, `params.strchiveLoci`
 - Phasing (HiPhase)
 - Pseudogenes (Paraphase)
 - Pharmacogenomics (Starphase + PharmCAT)
@@ -150,6 +153,7 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipSV        [bool]: Skip Sawfish
 --skipSTR       [bool]: Skip TRGT and Kivvi
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
+--skipStrReport [bool]: Skip the disease STR report (TEST PHASE; TRGT still runs)
 
 ### pbCall (TEST PHASE, default on)
 Every run also runs pbCall on the HiFi BAM. Output:

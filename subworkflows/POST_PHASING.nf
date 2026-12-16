@@ -41,6 +41,7 @@ workflow POST_PHASING {
     mosdepthSummary
     nanoStat
     assemblyQc                // tuple(meta, assemblyQC.json); empty with --skipAssembly (summary section 06)
+    strReport                 // tuple(meta, strReport.json); empty with --skipSTR / --skipStrReport (summary section 07)
 
     main:
 
@@ -131,6 +132,12 @@ workflow POST_PHASING {
         .join(assemblyQc.map { meta, json -> tuple(meta.id, json) }, remainder: true)
         .filter { row -> row[1] instanceof Map }        // right-only rows are [id, null, json]
         .map { row -> tuple(row[1], row[2] + [assemblyQc: row[3]]) }
+        // Section 07 (repeat expansions, TEST PHASE): same remainder join for the STR report
+        // JSON; a failed or skipped str_disease_report leaves strReport null.
+        .map { meta, data -> tuple(meta.id, meta, data) }
+        .join(strReport.map { meta, json -> tuple(meta.id, json) }, remainder: true)
+        .filter { row -> row[1] instanceof Map }
+        .map { row -> tuple(row[1], row[2] + [strReport: row[3]]) }
         .set { clinical_summary_inputs_ch }
 
     collect_germline_summary(clinical_summary_inputs_ch)
