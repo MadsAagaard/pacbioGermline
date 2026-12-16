@@ -500,7 +500,8 @@ workflow {
         PRE_PHASING.out.mosdepth,
         PRE_PHASING.out.mosdepthSummary,
         PRE_PHASING.out.nanoStat,
-        assemblyQc_ch
+        assemblyQc_ch,
+        PRE_PHASING.out.strReport
     )
 
     if (params.hpo) {
