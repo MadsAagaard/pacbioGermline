@@ -1269,6 +1269,7 @@ process str_disease_report {
     // pinned STRchive release, else sizes only (lrsCustomTools summaryScripts/strReport/).
     // TRGT 5.1 is primary, TRGT 4 is shown alongside. Plot links are relative to
     // newToolsTest/customReports/, so they work there and not in the lrsStorage copy.
+    // Reports only the loci TRGT plots are made for (params.puretargetPlotGenes, lrsShared.config).
     label "low"
     tag "$meta.id"
     conda "${params.condaEnvs.somaticSummaryEnv}"        // python3 only (stdlib)
@@ -1321,6 +1322,7 @@ END_PLOTS
         --catalog     ${params.trDiseaseCatalog} \
         --cutoffs     ${params.strCutoffs} \
         --strchive    ${params.strchiveLoci} \
+        --loci        ${params.puretargetPlotGenes.join(',')} \
         --plots       plots.txt \
         --plot-link   trgt4=../../repeatExpansions/TRGT/Plots \
         --plot-link   trgt4_meth=../../repeatExpansions/TRGT/METHplots \
