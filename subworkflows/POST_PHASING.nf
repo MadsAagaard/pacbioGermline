@@ -9,11 +9,9 @@ include {
         kivvi_d4z4;
         kivvi_d4z4_v11;
         kivvi_report;
-        pbCPGtools;
         paraphase;
         paraphase4;
         starphase;
-        methBat;
         methBatNEW_profile_single;
         methBatNEW_pileup;
         multiQC;
@@ -44,9 +42,6 @@ workflow POST_PHASING {
     assemblyQc                // tuple(meta, assemblyQC.json); empty with --skipAssembly (summary section 06)
 
     main:
-
-    pbCPGtools(phasedAll)
-    methBat(pbCPGtools.out)
 
     methBatNEW_pileup(phasedAll)
     methBatNEW_profile_single(methBatNEW_pileup.out.mC5)

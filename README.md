@@ -35,7 +35,7 @@ There is no merged all-reads alignment and no `extracthifi` step.
 - Pseudogenes (Paraphase)
 - Pharmacogenomics (Starphase + PharmCAT)
 - Mitochondrial variants (Mitorsaw)
-- Methylation profiles (pb-CpG-tools and MethBat)
+- Methylation profiles (MethBat pileup, imprinting report, CpG-island profiles)
 - QC (NanoStat, mosdepth, cramino, WhatsHap, MultiQC)
 
 ## Optional analysis steps (trios and related samples)
