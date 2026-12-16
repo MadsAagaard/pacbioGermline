@@ -173,6 +173,8 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         <prefix>.assemblyQC.json + .assemblyQC.callable.bed in
                         the same folder, shown as section 06 of the germline
                         summary (missing there when the route failed).
+                        The summary also gets the phased DeepVariant VCF to tell
+                        runs of homozygosity from deletions in one-haplotype gaps.
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
 
 ### Tool versions (TEST PHASE)
