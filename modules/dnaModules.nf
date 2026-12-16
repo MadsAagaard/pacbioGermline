@@ -1506,6 +1506,57 @@ process assembly_qc {
     """
 }
 
+// MUC1 coding-VNTR frameshift screen (TEST PHASE, research use; lrsCustomTools muc1VNTR/).
+// HiFi (+ fail) hiPhase BAMs and both haplotypes' contigs on the reference; the script reads
+// the MUC1 region only. Card + JSON in customReports/, haplotype VNTR FASTA in customReports/muc1VNTR/.
+process muc1_vntr {
+    tag "$meta.id"
+    label "low"
+    conda "${params.condaEnvs.muc1lr}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/"},
+        mode: 'copy',
+        pattern: "*.muc1VNTR.html")
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/json/"},
+        mode: 'copy',
+        pattern: "*.muc1VNTR.json")
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/muc1VNTR/"},
+        mode: 'copy',
+        pattern: "*.muc1VNTR.hap.fa")
+
+    input:
+    tuple val(meta), val(data)      // data: bam, failBam (or null), hap1Bam, hap2Bam (indexed)
+
+    output:
+    tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.json"), emit: json
+    path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.html"), emit: html
+    path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.hap.fa"), optional: true, emit: fasta   // none below 4 spanning reads
+
+    script:
+    def prefix  = prefixHifi(meta)
+    def failArg = data.failBam ? "--fail-reads ${data.failBam}" : ''
+    """
+    python3 ${params.muc1LrPy} \
+    --sample ${meta.id} \
+    --reads ${data.bam} \
+    ${failArg} \
+    --contigs ${data.hap1Bam} ${data.hap2Bam} \
+    --region ${params.muc1Region} \
+    --units ${params.muc1Units} \
+    --json ${prefix}.muc1VNTR.json \
+    --hap-fasta ${prefix}.muc1VNTR.hap.fa
+
+    python3 ${params.muc1CardPy} \
+    --json ${prefix}.muc1VNTR.json \
+    --out ${prefix}.muc1VNTR.html
+    """
+}
+
 
 process assembly_lift {
     tag "$meta.id"

@@ -9,6 +9,7 @@ nextflow.enable.dsl = 2
  *     -> lift: the same reads placed on the reference through the contigs
  *     -> pbCall --asm-bam on the lifted reads
  *   contigs on the reference -> assembly_qc (report section 06 of the germline summary)
+ *   contigs on the reference -> emitted for muc1_vntr (main.nf, joined with the hiPhase BAMs)
  *
  * Runs next to PRE_PHASING on the same reads and feeds nothing downstream.
  * Output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/,
@@ -79,4 +80,5 @@ workflow ASSEMBLY {
     emit:
     asmPbCall = assembly_pbCall.out.pbcall
     asmQc     = assembly_qc.out.json        // tuple(meta, <prefix>.assemblyQC.json)
+    contigs   = assembly_contigs.out.published  // tuple(meta, [hap1/hap2 contigs BAM], [.bai]) for muc1_vntr
 }

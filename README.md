@@ -30,6 +30,7 @@ There is no merged all-reads alignment and no `extracthifi` step.
 - In-house allele frequency annotation of SVs (SVDB)
 - Repeat expansions (TRGT v4 + v5; disease loci and genome-wide adotto catalog)
 - Repeat contraction (Kivvi 1.0; TEST PHASE: Kivvi 1.1 + D4Z4 / FSHD report in `newToolsTest/`)
+- MUC1 coding-VNTR frameshift screen (TEST PHASE, research use: card in `newToolsTest/customReports/`)
 - Phasing (HiPhase)
 - Pseudogenes (Paraphase)
 - Pharmacogenomics (Starphase + PharmCAT)
@@ -176,6 +177,14 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         The summary also gets the phased DeepVariant VCF to tell
                         runs of homozygosity from deletions in one-haplotype gaps.
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
+--skipMuc1Vntr  [bool]: Do not run the MUC1 VNTR frameshift screen (muc1_vntr,
+                        lrsCustomTools muc1VNTR/; TEST PHASE, research use).
+                        Runs with the assembly route on the HiFi + fail hiPhase
+                        BAMs and both haplotypes' contigs. Output in
+                        newToolsTest/customReports/: <prefix>.muc1VNTR.html
+                        (card), json/<prefix>.muc1VNTR.json and
+                        muc1VNTR/<prefix>.muc1VNTR.hap.fa. Needs the conda env
+                        params.condaEnvs.muc1lr. A failure does not stop the run.
 
 ### Tool versions (TEST PHASE)
 --latestVersions [bool]: Newer tool versions where a test env exists; output

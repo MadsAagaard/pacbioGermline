@@ -409,6 +409,7 @@ include {
         write_analyzed_samples_summary;
         symlinks_ubam_dropped;
         hiPhaseTwoAln;
+        muc1_vntr;
         } from './modules/dnaModules.nf'
 
 include { PREPROCESS }            from './subworkflows/PREPROCESS.nf'
@@ -446,10 +447,12 @@ workflow {
 
     // Assembly route (TEST PHASE, default on; --skipAssembly): same HiFi reads, next to
     // PRE_PHASING; output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
-    def assemblyQc_ch = Channel.empty()
+    def assemblyQc_ch      = Channel.empty()
+    def assemblyContigs_ch = Channel.empty()
     if (!params.skipAssembly) {
         ASSEMBLY(PREPROCESS.out.hifiFofn)
-        assemblyQc_ch = ASSEMBLY.out.asmQc
+        assemblyQc_ch      = ASSEMBLY.out.asmQc
+        assemblyContigs_ch = ASSEMBLY.out.contigs
     }
 
     hiPhaseTwoAln(PRE_PHASING.out.hiphaseInput)
@@ -472,6 +475,22 @@ workflow {
             ])
         }
         .set { phasedAll }
+
+    // MUC1 VNTR frameshift screen (TEST PHASE, needs the assembly; --skipMuc1Vntr). Joined on
+    // meta.id: a sample whose assembly route failed gets no MUC1 card (inner join).
+    if (!params.skipAssembly && !params.skipMuc1Vntr) {
+        phasedAll
+            .map { meta, data -> tuple(meta.id, meta, data) }
+            .join(assemblyContigs_ch.map { meta, bams, bais ->
+                def b = [bams].flatten().sort(false) { it.name }       // hap1, hap2
+                tuple(meta.id, b[0], b[1])
+            })
+            .map { id, meta, data, hap1Bam, hap2Bam ->
+                tuple(meta, [bam: data.bam, failBam: data.failBam, hap1Bam: hap1Bam, hap2Bam: hap2Bam])
+            }
+            .set { muc1_input_ch }
+        muc1_vntr(muc1_input_ch)
+    }
 
     POST_PHASING(
         phasedAll,
