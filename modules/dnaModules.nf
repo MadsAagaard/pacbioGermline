@@ -10,7 +10,8 @@ include { karyotypeFlag;
           prefixCaseHifi;
           pbmm2AlignScript;
           svdbQueryScript;
-          pblabIndex } from './lrsFunctions.nf'
+          pblabIndex;
+          pbCallSaveAs } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
 ////////////////////////////////////////////
@@ -1294,14 +1295,16 @@ process kivvi_d4z4 {
 // Failures are ignored (conf/germline.config section 8): a missing
 // newToolsTest/pbCall_v<version>/ folder means pbCall failed for that sample.
 // --tr-report / --cnv-report get <prefix>.pbCall.tr / .cnv; the glob below takes
-// them whether they come out as files or folders.
+// them whether they come out as files or folders. PNGs are published to plots/,
+// everything else at the top of the folder (pbCallSaveAs, lrsFunctions.nf).
 process pbCall {
     tag "$meta.id"
     label "veryHigh"
 
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/pbCall_v${data.pbCallVersion}/"},
-        mode: 'copy')
+        mode: 'copy',
+        saveAs: { fn -> pbCallSaveAs(fn, false) })
 
     input:
     tuple val(meta), val(data)
@@ -1352,6 +1355,14 @@ process pbCall {
 // pblab tools from params.pblabDir/bin (lrsShared); reference indexes next to
 // params.genomeFasta (<stem>.pai, <stem>.contig.pai). All output in
 // newToolsTest/assembly_pblab<release>_pbCall_v<version>/, never in pbCall_v<version>/.
+// Folder layout (top level = what is opened in IGV / VarSeq):
+//   ./              <prefix>.asmPbCall.vcf.gz(+tbi) and the other non-TR asmPbCall
+//                   files (CNV report), pblab.hap1/hap2.contigs.bam(+bai),
+//                   pblab.lifted.bam(+bai) with --addAssemblyLiftedBam
+//   plots/          asmPbCall *.png
+//   repeat/         asmPbCall TR report (*.tr.vcf.gz(+tbi), *.tr.spanning.bam, ...)
+//   documents/      <id>.assembly.versions.txt, *.assemblyQC.json, *.assemblyQC.callable.bed
+//   fastaContigs/   pblab.hap1/hap2.contigs.fa.gz(+fai, gzi)
 // samtools/bgzip come from the pbmm2 env (also used for the KI-001 merge).
 //////////////////////////////////////////////////////////////////////////////
 
@@ -1361,9 +1372,13 @@ process assembly_pbhifiasm {
     conda "${params.condaEnvs.pbmm2}"
 
     publishDir (
-        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/fastaContigs/"},
         mode: 'copy',
-        pattern: "*.{contigs.fa.gz,contigs.fa.gz.fai,contigs.fa.gz.gzi,assembly.versions.txt}")
+        pattern: "*.contigs.fa.gz{,.fai,.gzi}")
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/documents/"},
+        mode: 'copy',
+        pattern: "*.assembly.versions.txt")
 
     input:
     tuple val(meta), val(data)
@@ -1477,7 +1492,7 @@ process assembly_qc {
     conda "${params.condaEnvs.whatshap}"
 
     publishDir (
-        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
+        path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/documents/"},
         mode: 'copy',
         pattern: "*.assemblyQC.{json,callable.bed}")
 
@@ -1605,9 +1620,11 @@ process assembly_pbCall {
     tag "$meta.id"
     label "veryHigh"
 
+    // PNGs -> plots/, TR report -> repeat/, VCF + CNV report at the top (pbCallSaveAs).
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
-        mode: 'copy')
+        mode: 'copy',
+        saveAs: { fn -> pbCallSaveAs(fn, true) })
 
     input:
     tuple val(meta), val(data)
