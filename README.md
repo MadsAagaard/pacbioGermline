@@ -152,7 +152,8 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 
 ### pbCall (TEST PHASE, default on)
 Every run also runs pbCall on the HiFi BAM. Output:
-newToolsTest/pbCall_v<version>/. Needs params.pbCallBin (lrsShared).
+newToolsTest/pbCall_v<version>/ (PNG plots in plots/). Needs params.pbCallBin
+(lrsShared).
 --skipPbCall    [bool]: Do not run pbCall on the HiFi BAM. --pbCall is no longer
                         used (ignored with a warning).
 --pbCallArgs    [str]:  Extra pbCall arguments, e.g. "--regions chr20"
@@ -163,15 +164,20 @@ Every run assembles the HiFi reads (pbhifiasm), places the contigs and the reads
 on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
 --skipAssembly  [bool]: Do not run the assembly route. Output otherwise:
                         newToolsTest/assembly_pblab<release>_pbCall_v<version>/
-                        (contig FASTA per haplotype, contigs on the reference,
-                        VCF + TR/CNV reports, versions). Needs params.pblabDir and
+                          ./            asmPbCall VCF (+ CNV report), contigs on
+                                        the reference (hap1/hap2 BAM), lifted BAM
+                          plots/        asmPbCall PNG plots
+                          repeat/       asmPbCall TR report (tr.vcf.gz, tr.spanning.bam)
+                          documents/    assembly versions, assemblyQC JSON + callable BED
+                          fastaContigs/ contig FASTA per haplotype (+ fai, gzi)
+                        Needs params.pblabDir and
                         params.pbCallBin (lrsShared) and <stem>.pai +
                         <stem>.contig.pai next to the genome FASTA. A failure does
                         not stop the run. Independent of --skipPbCall.
                         --addAssembly is no longer used (ignored with a warning).
                         Assembly QC (assembly_qc, lrsCustomTools assemblyQC/):
                         <prefix>.assemblyQC.json + .assemblyQC.callable.bed in
-                        the same folder, shown as section 06 of the germline
+                        documents/, shown as section 06 of the germline
                         summary (missing there when the route failed).
                         The summary also gets the phased DeepVariant VCF to tell
                         runs of homozygosity from deletions in one-haplotype gaps.

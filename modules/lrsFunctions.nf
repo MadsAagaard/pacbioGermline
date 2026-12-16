@@ -117,6 +117,23 @@ def pblabIndex(fasta, kind) {
 
 
 /*
+ * publishDir saveAs for pbCall / asmPbCall output (newToolsTest/pbCall_v<version>/
+ * and newToolsTest/assembly_pblab<release>_pbCall_v<version>/):
+ *   *.png                         -> plots/   (the per-chromosome plots)
+ *   <prefix>.*.tr and *.tr.*      -> repeat/  (TR VCF + tbi, tr.spanning.bam, ...), with splitTr
+ *   anything else                 -> top level (main VCF + tbi, CNV report, version file)
+ * fn is the name relative to the task folder: a report written as a folder
+ * (e.g. <prefix>.asmPbCall.tr/) is matched by its folder name and moves whole.
+ */
+def pbCallSaveAs(fn, splitTr) {
+    def name = fn.toString()
+    if (name.endsWith('.png'))                  return "plots/${name}"
+    if (splitTr && (name =~ /\.tr(\.|$)/))     return "repeat/${name}"
+    return name
+}
+
+
+/*
  * Filename prefixes. Every published file is named
  *     <sampleOrCase>.<genomeVersion>.<tag>.<...>
  * Pick the variant by which read set produced the file:
