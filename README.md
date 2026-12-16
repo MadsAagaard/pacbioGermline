@@ -179,8 +179,9 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
 
 ### Tool versions (TEST PHASE)
 --latestVersions [bool]: Newer tool versions where a test env exists; output
-                        folders get the _latestToolVersions suffix; the svdb VCF
-                        is not copied to lrsStorage.
+                        folders get the _latestToolVersions suffix; nothing is
+                        copied to lrsStorage (VCF stores, TRGT, methylation,
+                        summaries), so test runs never overwrite production files.
 
 ### SV frequency annotation (svdb)
 svdb 2.12.2 on the 1,143-sample in-house DB through svdb_fastquery (lrsCustomTools
