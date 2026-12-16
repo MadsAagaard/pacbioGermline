@@ -2250,6 +2250,7 @@ process collect_germline_summary {
         --methbat-imprinting  ${data.icReport} \
         --sawfish-copynum     ${data.sawfishCopynum} \
         --sawfish-vcf         ${data.sawfishVcf} \
+        --variant-vcf         ${data.dvVcf} \
         --pws-as-intervals    ${params.germlinePwsAsIntervals} \
         ${asmQc} \
         --regions             smn1,pms2,rccx \

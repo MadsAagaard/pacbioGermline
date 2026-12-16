@@ -105,10 +105,14 @@ workflow POST_PHASING {
     // every sample of phasedAll, so both are always present.
     .join(sawfish_copynum)
     .join(svdb_SawFish.out.svdb_vcf.map { meta, vcf, tbi -> tuple(meta, vcf) })
-    .map { meta, paraphase_json, icReport,mosDist,mosSummary,cramino,bcfStats,bcfFilters,whatshap,sawfishCopynum,sawfishVcf ->
+    // Section 06: the phased DeepVariant VCF, read only when assembly QC lists one-haplotype
+    // gaps (heterozygous SNVs per gap mark runs of homozygosity). Same sample set as phasedAll.
+    .join(phasedAll.map { meta, data -> tuple(meta, data.dv_vcf) })
+    .map { meta, paraphase_json, icReport,mosDist,mosSummary,cramino,bcfStats,bcfFilters,whatshap,sawfishCopynum,sawfishVcf,dvVcf ->
         tuple(meta, [
             sawfishCopynum: sawfishCopynum,
             sawfishVcf: sawfishVcf,
+            dvVcf: dvVcf,
             paraphase_json: paraphase_json,
             icReport: icReport,
             mosDist: mosDist,
