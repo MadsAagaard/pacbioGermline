@@ -193,7 +193,10 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         BAMs and both haplotypes' contigs. Output in
                         newToolsTest/customReports/: <prefix>.muc1VNTR.html
                         (card), json/<prefix>.muc1VNTR.json and
-                        muc1VNTR/<prefix>.muc1VNTR.hap.fa. Needs the conda env
+                        muc1VNTR/<prefix>.muc1VNTR.hap.fa, plus the IGV bundle
+                        muc1VNTR/<prefix>.muc1VNTR.igv/ (open session.xml in IGV
+                        desktop; the same view is in summary section 09; needs
+                        muc1_lr >= 1.1.0). Needs the conda env
                         params.condaEnvs.muc1lr. A failure does not stop the run.
 
 ### Tool versions (TEST PHASE)

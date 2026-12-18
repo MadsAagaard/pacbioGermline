@@ -1613,7 +1613,7 @@ process muc1_vntr {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/customReports/muc1VNTR/"},
         mode: 'copy',
-        pattern: "*.muc1VNTR.hap.fa")
+        pattern: "*.muc1VNTR.{hap.fa,igv}")
 
     input:
     tuple val(meta), val(data)      // data: bam, failBam (or null), hap1Bam, hap2Bam (indexed)
@@ -1622,6 +1622,7 @@ process muc1_vntr {
     tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.json"), emit: json
     path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.html"), emit: html
     path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.hap.fa"), optional: true, emit: fasta   // none below 4 spanning reads
+    path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.muc1VNTR.igv"), optional: true, emit: igv        // IGV bundle (muc1_lr >= 1.1.0)
 
     script:
     def prefix  = prefixHifi(meta)
@@ -1635,7 +1636,8 @@ process muc1_vntr {
     --region ${params.muc1Region} \
     --units ${params.muc1Units} \
     --json ${prefix}.muc1VNTR.json \
-    --hap-fasta ${prefix}.muc1VNTR.hap.fa
+    --hap-fasta ${prefix}.muc1VNTR.hap.fa \
+    --igv-dir ${prefix}.muc1VNTR.igv
 
     python3 ${params.muc1CardPy} \
     --json ${prefix}.muc1VNTR.json \
