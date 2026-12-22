@@ -15,7 +15,8 @@ nextflow.enable.dsl = 2
  * Output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/,
  * never in the reads-only pbCall_v<version>/ folder (separate tests), plus a copy of the
  * contigs, contig alignments, asmPbCall VCF and QC in the assembly store (params.assemblyStore,
- * for a contig background). With --assemblyOnly (main.nf) the store is the only output.
+ * for a contig background) when the assembly passes the quality cutoffs. With --assemblyOnly
+ * (main.nf) the store is the only output, and an assembly that fails stops after its QC.
  * Every step is in the conf/germline.config section 8 test-phase list: a failure
  * is ignored and the later steps for that sample do not run.
  */
@@ -26,10 +27,10 @@ include {
         assembly_qc;
         assembly_lift;
         assembly_pbCall;
-        assembly_sample_info;
+        assembly_store;
         } from "../modules/dnaModules.nf"
 
-include { pbCallVersion; pblabRelease } from "../modules/lrsFunctions.nf"
+include { pbCallVersion; pblabRelease; assemblyQuality } from "../modules/lrsFunctions.nf"
 
 
 workflow ASSEMBLY {
@@ -70,8 +71,22 @@ workflow ASSEMBLY {
     // 2b. Assembly QC on the contigs and their alignments (germline summary section 06)
     assembly_qc(lift_input_ch)
 
-    // 3. Lift: the reads on the reference through their contigs
-    assembly_lift(lift_input_ch)
+    // 2c. Good enough for the assembly store? [pass, numbers, reasons]
+    assembly_qc.out.json
+        .map { meta, qcJson -> tuple(meta, assemblyQuality(qcJson)) }
+        .set { quality_ch }
+
+    // 3. Lift: the reads on the reference through their contigs. Full runs lift every
+    //    sample (the sample folder does not depend on the cutoffs); --assemblyOnly has no
+    //    use for the calls of an assembly that is not stored.
+    def to_lift_ch = lift_input_ch
+    if (params.assemblyOnly) {
+        to_lift_ch = lift_input_ch
+            .join(quality_ch)
+            .filter { meta, data, quality -> quality.pass }
+            .map    { meta, data, quality -> tuple(meta, data) }
+    }
+    assembly_lift(to_lift_ch)
 
     assembly_lift.out.lifted
         .map { meta, data, liftedBam -> tuple(meta, data + [liftedBam: liftedBam]) }
@@ -80,29 +95,46 @@ workflow ASSEMBLY {
     // 4. pbCall with the assembly
     assembly_pbCall(pbcall_asm_input_ch)
 
-    // 5. Assembly store: sample info JSON once all stored files exist (inner joins: a
-    //    sample with a failed step gets none)
-    def sampleInfo_ch = Channel.empty()
+    // 5. Assembly store: passing samples with all their files, once every one exists (inner
+    //    joins: a sample with a failed step is not stored); failing samples with QC only
+    def stored_ch = Channel.empty()
     if (params.assemblyStoreOn) {
         assembly_input_ch
+            .join(quality_ch)
             .join(assembly_pbhifiasm.out.published)
-            .join(assembly_pbhifiasm.out.graph)
-            .join(assembly_contigs.out.published)
             .join(assembly_qc.out.json)
             .join(assembly_qc.out.callable)
-            .join(assembly_pbCall.out.vcf)
-            .map { meta, data, fasta, versions, graph, bams, bais, qcJson, qcBed, vcf, tbi ->
-                tuple(meta, data, fasta, graph, [bams, bais].flatten(), [qcJson, qcBed, versions], [vcf, tbi])
+            .branch { meta, data, quality, fasta, versions, qcJson, qcBed ->
+                pass : quality.pass
+                fail : true
             }
-            .set { sample_info_input_ch }
+            .set { judged_ch }
 
-        assembly_sample_info(sample_info_input_ch)
-        sampleInfo_ch = assembly_sample_info.out.json
+        judged_ch.fail
+            .map { meta, data, quality, fasta, versions, qcJson, qcBed ->
+                log.warn "Assembly of ${meta.id} is not stored, below the quality cutoffs: ${quality.reasons.join('; ')}"
+                tuple(meta, data, quality, [qcJson, qcBed, versions])
+            }
+            .set { failed_store_ch }
+
+        judged_ch.pass
+            .join(assembly_pbhifiasm.out.graph)
+            .join(assembly_contigs.out.published)
+            .join(assembly_pbCall.out.vcf)
+            .map { meta, data, quality, fasta, versions, qcJson, qcBed, graph, bams, bais, vcf, tbi ->
+                tuple(meta, data, quality,
+                      [fasta, graph, bams, bais, qcJson, qcBed, versions, vcf, tbi].flatten())
+            }
+            .mix(failed_store_ch)
+            .set { store_input_ch }
+
+        assembly_store(store_input_ch)
+        stored_ch = assembly_store.out.json
     }
 
     emit:
     asmPbCall = assembly_pbCall.out.pbcall
     asmQc     = assembly_qc.out.json        // tuple(meta, <prefix>.assemblyQC.json)
     contigs   = assembly_contigs.out.published  // tuple(meta, [hap1/hap2 contigs BAM], [.bai]) for muc1_vntr
-    sampleInfo = sampleInfo_ch             // tuple(meta, <prefix>.assemblySample.json); empty when nothing is stored
+    stored    = stored_ch                   // tuple(meta, quality, <prefix>.assemblySample.json); empty when the store is off
 }

@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 
 import java.util.Locale
 
-include { pbCallVersion; pblabRelease; pblabIndex; assemblySampleInfo } from './modules/lrsFunctions.nf'
+include { pbCallVersion; pblabRelease; pblabIndex; assemblyStoreStatus } from './modules/lrsFunctions.nf'
 
 /*
  * =============================================================================
@@ -30,8 +30,9 @@ def assemblyText = runAssembly
       (params.addAssemblyLiftedBam && !params.assemblyOnly ? ', lifted BAM published)' : ')')
     : 'off (--skipAssembly)'
 def assemblyStoreText = !runAssembly            ? 'off (--skipAssembly)'
-                      : !params.assemblyStoreOn ? "off (${params.latestVersions ? '--latestVersions' : '--pbCallArgs'})"
-                      :                           params.assemblyStore
+                      : !params.assemblyStoreOn ? "off (${params.latestVersions ? '--latestVersions' : params.pbCallArgs ? '--pbCallArgs' : 'input size gate below the default'})"
+                      :                           "${params.assemblyStore} (N50 >= ${params.assemblyMinN50Mb} Mb, " +
+                                                  "diploid callable >= ${params.assemblyMinCallable})"
 
 def readModeText = params.assemblyOnly ? 'HiFi only (--assemblyOnly)'
                  : params.failedReads ? 'fail reads only'
@@ -458,21 +459,23 @@ workflow {
 
     // --assemblyOnly: uBAMs -> ASSEMBLY -> assembly store, then stop. No sample folder, no
     // mirror and no LabWare run summaries. Samples already in the store (same pblab
-    // release) are left out unless --assemblyForce is given.
+    // release), or that failed its quality cutoffs with the same input, are left out
+    // unless --assemblyForce is given.
     if (params.assemblyOnly) {
         def infoDir = file("${params.outputDirBase}/runInfo/${params.dateStamp}_${params.ssBase}")
         // Lists of an earlier launch today: onComplete must only see this launch.
         file("${infoDir}/assemblyOnly.samples.txt").delete()
         file("${infoDir}/assemblyOnly.stored.txt").delete()
+        file("${infoDir}/assemblyOnly.failedQC.txt").delete()
 
         finalUbamInput
             .map { meta, bams ->
-                tuple(meta, bams, !params.assemblyForce && file(assemblySampleInfo(meta)).exists())
+                tuple(meta, bams, assemblyStoreStatus(meta, bams))
             }
             .set { assemblyOnlyInput }
 
         assemblyOnlyInput
-            .map { meta, bams, stored -> tuple(meta, stored ? 'already_stored' : 'run') }
+            .map { meta, bams, status -> tuple(meta, status) }
             .mix(ubam_ss_merged_size_split.drop.map { meta, bams -> tuple(meta, 'too_small') })
             .map { meta, status ->
                 def gb = String.format(Locale.US, '%.2f', (meta.totalsizeGB as double))
@@ -483,23 +486,33 @@ workflow {
             .subscribe { f ->
                 def rows  = f.readLines().drop(1).collect { it.tokenize('\t') }
                 def skip  = rows.findAll { it[3] == 'already_stored' }.collect { it[0] }
+                def bad   = rows.findAll { it[3] == 'failed_before' }.collect { it[0] }
                 def small = rows.findAll { it[3] == 'too_small' }.collect { "${it[0]} (${it[2]} GB)" }
                 log.info "Assembly only: ${rows.count { it[3] == 'run' }} sample(s) to run, ${skip.size()} already in the store" +
                          (skip ? " (left out; --assemblyForce runs them again): ${skip.join(', ')}" : '')
+                if (bad) {
+                    log.warn "Assembly only: ${bad.size()} sample(s) failed the quality cutoffs before with the same input, not run " +
+                             "(--assemblyForce runs them again): ${bad.join(', ')}"
+                }
                 if (small) {
                     log.warn "Assembly only: ${small.size()} sample(s) below ${params.minHifiGBeff} GB HiFi (--minHifiGB), not run: ${small.join(', ')}"
                 }
             }
 
         create_fofn(assemblyOnlyInput
-            .filter { meta, bams, stored -> !stored }
-            .map    { meta, bams, stored -> tuple(meta, bams) })
+            .filter { meta, bams, status -> status == 'run' }
+            .map    { meta, bams, status -> tuple(meta, bams) })
 
         ASSEMBLY(create_fofn.out.hifiReads)
 
-        ASSEMBLY.out.sampleInfo
-            .map { meta, json -> meta.id }
+        ASSEMBLY.out.stored
+            .filter { meta, quality, json -> quality.pass }
+            .map    { meta, quality, json -> meta.id }
             .collectFile(name: 'assemblyOnly.stored.txt', newLine: true, sort: true, storeDir: infoDir)
+        ASSEMBLY.out.stored
+            .filter { meta, quality, json -> !quality.pass }
+            .map    { meta, quality, json -> "${meta.id}\t${quality.reasons.join('; ')}" }
+            .collectFile(name: 'assemblyOnly.failedQC.txt', newLine: true, sort: true, storeDir: infoDir)
         return
     }
 
@@ -733,8 +746,12 @@ workflow.onComplete {
         }
         def toRun   = ids('assemblyOnly.samples.txt') { it.endsWith('\trun') }
         def stored  = ids('assemblyOnly.stored.txt')  { it.trim() }
-        def missing = toRun - stored
+        def failedQc = ids('assemblyOnly.failedQC.txt') { it.trim() }
+        def missing = toRun - stored - failedQc
         log.info "Assembly only: ${stored.size()} of ${toRun.size()} sample(s) stored in ${params.assemblyStore}"
+        if (failedQc) {
+            log.warn "Assembly only: ${failedQc.size()} sample(s) below the quality cutoffs, not stored: ${failedQc.join(', ')} (assemblyOnly.failedQC.txt)"
+        }
         if (missing) {
             log.warn "*** NOT complete in the assembly store: ${missing.join(', ')} ***"
         }

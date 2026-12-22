@@ -11,7 +11,8 @@ include { karyotypeFlag;
           pbmm2AlignScript;
           svdbQueryScript;
           pblabIndex;
-          assemblyStoreDir;
+          assemblyStoreRoot;
+          assemblyStoreFolder;
           pbCallSaveAs } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
@@ -1436,7 +1437,7 @@ process pbCall {
 //   repeat/         asmPbCall TR report (*.tr.vcf.gz(+tbi), *.tr.spanning.bam, ...)
 //   documents/      <id>.assembly.versions.txt, *.assemblyQC.json, *.assemblyQC.callable.bed
 //   fastaContigs/   pblab.hap1/hap2.contigs.fa.gz(+fai, gzi)
-// Copy for the contig background in params.assemblyStore (assemblyStoreDir, lrsFunctions.nf);
+// Copy for the contig background in params.assemblyStore: assembly_store, at the end;
 // with --assemblyOnly that copy is the only output (nothing in the sample folders).
 // samtools/bgzip come from the pbmm2 env (also used for the KI-001 merge).
 //////////////////////////////////////////////////////////////////////////////
@@ -1456,21 +1457,6 @@ process assembly_pbhifiasm {
         mode: 'copy',
         pattern: "*.assembly.versions.txt",
         enabled: !params.assemblyOnly)
-    publishDir (
-        path: {assemblyStoreDir(data, 'contigsFasta')},
-        mode: 'copy',
-        pattern: "*.contigs.fa.gz{,.fai,.gzi}",
-        enabled: params.assemblyStoreOn)
-    publishDir (
-        path: {assemblyStoreDir(data, 'graph')},
-        mode: 'copy',
-        pattern: "*.noseq.gfa.gz",
-        enabled: params.assemblyStoreOn)
-    publishDir (
-        path: {assemblyStoreDir(data, 'assemblyQC')},
-        mode: 'copy',
-        pattern: "*.assembly.versions.txt",
-        enabled: params.assemblyStoreOn)
 
     input:
     tuple val(meta), val(data)
@@ -1538,11 +1524,6 @@ process assembly_contigs {
         mode: 'copy',
         pattern: "*.contigs.bam*",
         enabled: !params.assemblyOnly)
-    publishDir (
-        path: {assemblyStoreDir(data, 'contigsBam')},
-        mode: 'copy',
-        pattern: "*.contigs.bam*",
-        enabled: params.assemblyStoreOn)
 
     input:
     tuple val(meta), val(data)
@@ -1606,11 +1587,6 @@ process assembly_qc {
         mode: 'copy',
         pattern: "*.assemblyQC.{json,callable.bed}",
         enabled: !params.assemblyOnly)
-    publishDir (
-        path: {assemblyStoreDir(data, 'assemblyQC')},
-        mode: 'copy',
-        pattern: "*.assemblyQC.{json,callable.bed}",
-        enabled: params.assemblyStoreOn)
 
     input:
     tuple val(meta), val(data)
@@ -1744,11 +1720,6 @@ process assembly_pbCall {
         mode: 'copy',
         saveAs: { fn -> pbCallSaveAs(fn, true) },
         enabled: !params.assemblyOnly)
-    publishDir (
-        path: {assemblyStoreDir(data, "asmPbCall_v${data.pbCallVersion}")},
-        mode: 'copy',
-        pattern: "*.asmPbCall.vcf.gz{,.tbi}",
-        enabled: params.assemblyStoreOn)
 
     input:
     tuple val(meta), val(data)
@@ -1791,40 +1762,38 @@ process assembly_pbCall {
 }
 
 
-// Assembly store: one small JSON per sample, made when every other stored file of the
-// sample exists, so a sample without it is incomplete. Family and proband status are for
-// counting one person per family in a contig background; "files" lists what must be in
-// the store, with sizes, so a reader can check that every copy finished.
-process assembly_sample_info {
+// Assembly store: the only process that writes to it, after the assembly QC and the calls,
+// so a sample is stored whole or not at all. The stored files pass through as links
+// (scratch off, includeInputs) and are copied by publishDir. An assembly below the quality
+// cutoffs (assemblyQuality, lrsFunctions.nf) comes with its QC files only, for failedQC/.
+// The JSON lists what must be in the store, with sizes, so a reader can check that every
+// copy finished; family and proband are for counting one person per family.
+process assembly_store {
     tag "$meta.id"
     label "low"
+    scratch false
 
     publishDir (
-        path: {assemblyStoreDir(data, 'sampleInfo')},
+        path: {assemblyStoreRoot(data.pblabRelease)},
         mode: 'copy',
-        pattern: "*.assemblySample.json")
+        saveAs: { fn -> "${assemblyStoreFolder(fn, data.pbCallVersion, quality.pass)}/${fn}" })
 
     input:
-    tuple val(meta), val(data),         // data: hifiFofn, pblabRelease, pbCallVersion
-          path(contigsFasta), path(graph), path(contigsBam), path(assemblyQC), path(asmPbCall)
+    tuple val(meta), val(data), val(quality), path(files)   // data: hifiFofn, pblabRelease, pbCallVersion
 
     output:
-    tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblySample.json"), emit: json
+    tuple val(meta), val(quality),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblySample.json"), emit: json
+    path("${meta.id}.*", includeInputs: true, emit: stored)
 
     script:
     def json    = { v -> groovy.json.JsonOutput.toJson(v) }
     // samplesheet field 7 (internal reference) groups a family; 'noInfo' = single sample
     def family  = (meta.intRef && meta.intRef.toString() != 'noInfo') ? meta.intRef.toString() : null
     def proband = (meta.proband == 'T') ? true : (meta.proband == 'F') ? false : null
-    def folders = [
-        contigsFasta : contigsFasta,
-        contigsBam   : contigsBam,
-        assemblyQC   : assemblyQC,
-        graph        : graph,
-        ("asmPbCall_v${data.pbCallVersion}".toString()) : asmPbCall ]
-    def files = folders.collectMany { folder, paths ->
-        [paths].flatten().collect { p -> "${folder}/${p.name}".toString() }.sort()
-    }
+    def listed  = [files].flatten().collect { p ->
+        "${assemblyStoreFolder(p.name, data.pbCallVersion, quality.pass)}/${p.name}".toString()
+    }.sort()
     """
     set -eo pipefail
 
@@ -1835,7 +1804,7 @@ process assembly_sample_info {
     done < ${data.hifiFofn}
 
     fileList=''
-    for f in ${files.join(' ')}; do
+    for f in ${listed.join(' ')}; do
         bytes=\$(stat -L -c %s "\${f##*/}")
         fileList="\$fileList\${fileList:+,}"\$'\\n'"    {\\"folder\\": \\"\${f%%/*}\\", \\"name\\": \\"\${f##*/}\\", \\"bytes\\": \$bytes}"
     done
@@ -1851,6 +1820,12 @@ process assembly_sample_info {
       "pblab_release": ${json(data.pblabRelease)},
       "pbcall_version": ${json(data.pbCallVersion)},
       "hifi_bam_bytes": \$hifiBytes,
+      "passed_qc": ${json(quality.pass)},
+      "hap1_n50_bp": ${json(quality.hap1N50)},
+      "hap2_n50_bp": ${json(quality.hap2N50)},
+      "diploid_callable": ${json(quality.callable)},
+      "cutoffs": {"min_n50_mb": ${json(params.assemblyMinN50Mb)}, "min_diploid_callable": ${json(params.assemblyMinCallable)}},
+      "failed_because": ${json(quality.reasons)},
       "source": "pipeline",
       "created": "\$(date +%Y-%m-%dT%H:%M:%S%z)",
       "files": [\$fileList

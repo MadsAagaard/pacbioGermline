@@ -119,22 +119,100 @@ def pblabIndex(fasta, kind) {
 /*
  * Assembly store (params.assemblyStore, conf/germline.config section 2c): one folder per
  * pblab release, one subfolder per file type. Contigs do not depend on the pbCall
- * version, so only the VCF folder carries it.
+ * version, so only the VCF folder carries it. Written by one process (assembly_store).
  *   contigsFasta/            <prefix>.pblab.hap1/hap2.contigs.fa.gz (+fai, gzi)
  *   contigsBam/              <prefix>.pblab.hap1/hap2.contigs.bam (+bai)
  *   asmPbCall_v<version>/    <prefix>.asmPbCall.vcf.gz (+tbi)
  *   assemblyQC/              <prefix>.assemblyQC.json, .assemblyQC.callable.bed, <id>.assembly.versions.txt
  *   graph/                   <prefix>.pblab.hap1/hap2.noseq.gfa.gz
- *   sampleInfo/              <prefix>.assemblySample.json (made after all the others)
+ *   sampleInfo/              <prefix>.assemblySample.json
+ *   failedQC/                assemblies below the cutoffs: the assemblyQC files and the JSON only
  */
-def assemblyStoreDir(data, type) {
-    return "${params.assemblyStore}/pblab${data.pblabRelease}/${type}/"
+def assemblyStoreRoot(release) {
+    return "${params.assemblyStore}/pblab${release}"
 }
 
 
-/** The sample's sampleInfo JSON in the assembly store: present = the sample was completed. */
-def assemblySampleInfo(meta) {
-    return "${assemblyStoreDir([pblabRelease: pblabRelease(params.pblabDir)], 'sampleInfo')}${prefixHifi(meta)}.assemblySample.json"
+/** Store subfolder of a file, from its name. */
+def assemblyStoreFolder(name, pbCallVer, pass) {
+    def n = name.toString()
+    if (!pass)                                                  return 'failedQC'
+    if (n.endsWith('.assemblySample.json'))                     return 'sampleInfo'
+    if (n.endsWith('.noseq.gfa.gz'))                            return 'graph'
+    if (n.contains('.contigs.fa.gz'))                           return 'contigsFasta'
+    if (n.contains('.contigs.bam'))                             return 'contigsBam'
+    if (n.contains('.asmPbCall.vcf.gz'))                        return "asmPbCall_v${pbCallVer}".toString()
+    if (n.contains('.assemblyQC.') || n.endsWith('.assembly.versions.txt')) return 'assemblyQC'
+    throw new IllegalArgumentException("assemblyStoreFolder: no folder for '${n}'")
+}
+
+
+/*
+ * Is an assembly good enough for the store? Reads <prefix>.assemblyQC.json and returns
+ * [pass, hap1N50, hap2N50, callable, reasons]. Both haplotypes need a contig N50 of
+ * params.assemblyMinN50Mb, and params.assemblyMinCallable of the autosomes must be covered
+ * by exactly one contig per haplotype (the numbers of report section 06). A QC file that
+ * cannot be read is a fail, never an error: this also runs inside clinical runs.
+ */
+def assemblyQuality(qcJson) {
+    def minN50 = ((params.assemblyMinN50Mb as double) * 1000000) as long
+    def minCal = params.assemblyMinCallable as double
+    def res = [pass: false, hap1N50: null, hap2N50: null, callable: null, reasons: []]
+    try {
+        def qc = new groovy.json.JsonSlurper().parseText(qcJson.text)
+        res.hap1N50  = qc.haplotypes.hap1.contiguity.n50_bp as Long
+        res.hap2N50  = qc.haplotypes.hap2.contiguity.n50_bp as Long
+        def auto     = qc.coverage.groups.autosomes
+        res.callable = (auto.callable_bp as double) / (auto.non_n_bp as double)
+    }
+    catch (Exception e) {
+        res.reasons << 'assembly QC could not be read'.toString()
+        return res
+    }
+    def fmt = { String f, v -> String.format(Locale.US, f, v as double) }
+    [hap1: res.hap1N50, hap2: res.hap2N50].each { hap, n50 ->
+        if (!n50 || n50 < minN50)
+            res.reasons << "${hap} N50 ${fmt('%.2f', (n50 ?: 0) / 1000000)} Mb (min ${params.assemblyMinN50Mb})".toString()
+    }
+    // negated so that NaN (no autosomes) fails
+    if (!(res.callable >= minCal))
+        res.reasons << "diploid callable ${fmt('%.2f', 100 * res.callable)}% (min ${fmt('%.1f', 100 * minCal)}%)".toString()
+    res.pass = res.reasons.isEmpty()
+    return res
+}
+
+
+/*
+ * --assemblyOnly: what to do with a sample, from the store of the current pblab release.
+ *   already_stored   its JSON is there and every file it lists has the listed size
+ *   failed_before    it failed the quality cutoffs with exactly this much input, and still would
+ *   run              anything else (new, incomplete, topped up after a fail, --assemblyForce)
+ */
+def assemblyStoreStatus(meta, bams) {
+    if (params.assemblyForce) return 'run'
+    def root = assemblyStoreRoot(pblabRelease(params.pblabDir))
+    def name = prefixHifi(meta)
+    try {
+        def info = file("${root}/sampleInfo/${name}.assemblySample.json")
+        if (info.exists()) {
+            def files = new groovy.json.JsonSlurper().parseText(info.text).files
+            def whole = files && files.every { f ->
+                def p = file("${root}/${f.folder}/${f.name}")
+                p.exists() && p.size() == (f.bytes as long)
+            }
+            if (whole) return 'already_stored'
+        }
+        def fail = file("${root}/failedQC/${name}.assemblySample.json")
+        def qc   = file("${root}/failedQC/${name}.assemblyQC.json")
+        if (fail.exists() && qc.exists()) {
+            def bytes = new groovy.json.JsonSlurper().parseText(fail.text).hifi_bam_bytes as long
+            if (bytes == (bams.sum { it.size() } as long) && !assemblyQuality(qc).pass) return 'failed_before'
+        }
+    }
+    catch (Exception e) {
+        log.warn "Assembly store: the record of ${meta.id} could not be read (${e.message}); the sample is run."
+    }
+    return 'run'
 }
 
 
