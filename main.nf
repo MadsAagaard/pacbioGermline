@@ -30,9 +30,13 @@ def assemblyText = runAssembly
       (params.addAssemblyLiftedBam && !params.assemblyOnly ? ', lifted BAM published)' : ')')
     : 'off (--skipAssembly)'
 def assemblyStoreText = !runAssembly            ? 'off (--skipAssembly)'
-                      : !params.assemblyStoreOn ? "off (${params.latestVersions ? '--latestVersions' : params.pbCallArgs ? '--pbCallArgs' : 'input size gate below the default'})"
+                      : !params.assemblyStoreOn ? "off (${params.latestVersions ? '--latestVersions' : params.skipLrsStorage ? '--skipLrsStorage' : params.pbCallArgs ? '--pbCallArgs' : 'input size gate below the default'})"
                       :                           "${params.assemblyStore} (N50 >= ${params.assemblyMinN50Mb} Mb, " +
                                                   "diploid callable >= ${params.assemblyMinCallable})"
+
+def lrsStorageText = params.lrsStorageOn
+    ? params.lrsStorage
+    : "off (${params.latestVersions ? '--latestVersions' : '--skipLrsStorage'}), nothing is stored there"
 
 def readModeText = params.assemblyOnly ? 'HiFi only (--assemblyOnly)'
                  : params.failedReads ? 'fail reads only'
@@ -57,7 +61,7 @@ OutputDirBase : ${params.outputDirBase}
 workDir       : ${workflow.workDir}
 layout        : ${params.layoutMode}
 project       : ${params.projectName ?: '-'}
-lrsStorage    : ${params.lrsStorage}
+lrsStorage    : ${lrsStorageText}
 lrsDocuments  : ${params.lrsDocuments}
 error mode    : ${params.errorMode}
 lrsShared     : ${params.lrsSharedDir}
@@ -100,6 +104,7 @@ if (params.assemblyOnly) {
     def refused = [
         [params.latestVersions, "--latestVersions runs store nothing in lrsStorage. The switch does not change " +
                                 "the assembly tools, so run without it."],
+        [params.skipLrsStorage, "--skipLrsStorage: the assembly store is the only output of --assemblyOnly."],
         [params.pbCallArgs,     "--pbCallArgs can make the calls partial (e.g. --regions), so nothing would be stored."],
         [params.skipAssembly,   "--skipAssembly leaves nothing to run."],
         [params.failedReads,    "--failedReads: the assembly uses HiFi reads."],

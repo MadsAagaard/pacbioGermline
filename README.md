@@ -155,6 +155,14 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --skipKivvi11   [bool]: Skip Kivvi 1.1 and the D4Z4 / FSHD report (TEST PHASE)
 --skipStrReport [bool]: Skip the disease STR report (TEST PHASE; TRGT still runs)
 
+### Test runs
+--skipLrsStorage [bool]: Write nothing to lrsStorage (VCF stores, sawfish depth
+                        files, TRGT, methylation, summaries, assembly store),
+                        e.g. for a test run on low-input samples. The sample
+                        folder, its mirror and the run summaries (lrsDocuments,
+                        LabWare export) are written as usual. Default: false.
+                        Cannot be combined with --assemblyOnly.
+
 ### pbCall (TEST PHASE, default on)
 Every run also runs pbCall on the HiFi BAM. Output:
 newToolsTest/pbCall_v<version>/ (PNG plots in plots/). Needs params.pbCallBin
@@ -265,7 +273,7 @@ decide only what is stored: in a full run the sample folder gets its files eithe
 - Use the samples listed in `sampleInfo`. A `failedQC` record can stay behind when the same
   sample passes later.
 - `--project` runs write to `assembly/projects/<name>/pblab<release>/`.
-- Nothing is stored with `--latestVersions` (test runs), with `--pbCallArgs` (the calls
+- Nothing is stored with `--latestVersions` or `--skipLrsStorage` (test runs), with `--pbCallArgs` (the calls
   could be partial), or by a full run with the input size gate below its default
   (validation runs).
 
@@ -283,7 +291,7 @@ sample folders, no mirror, no LabWare run summaries.
 - A failed sample does not stop the others. `runInfo/<date>_<sheet>/` gets
   `assemblyOnly.samples.txt` (what was run, left out or too small), `assemblyOnly.stored.txt`,
   `assemblyOnly.failedQC.txt` (with the reason) and, after failures, `FAILED_TASKS.txt`.
-- Refused at launch with `--latestVersions`, `--pbCallArgs`, `--skipAssembly`,
+- Refused at launch with `--latestVersions`, `--skipLrsStorage`, `--pbCallArgs`, `--skipAssembly`,
   `--failedReads`, `--familySS` / `--familyDir`.
 
 ### Project runs (`--project`)

@@ -244,7 +244,7 @@ process deepvariant {
         path: {"${params.lrsStorage}/deepVariant/gvcf/"}, 
         mode: 'copy',
         pattern: "*.deepVariant.g.vcf.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
     
     publishDir ( 
         path: {"${params.outBase(meta)}/SNV_and_INDELs/gvcf/"},
@@ -363,7 +363,7 @@ process hiPhaseTwoAln {
         path: {"${params.lrsStorage}/deepVariant/vcfs/"},                        
         mode: 'copy', 
         pattern: "*.hiphase.deepvariant.vcf.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
 /*
 
@@ -485,13 +485,13 @@ process sawFish2 {
         path: "${params.lrsStorage}/structuralVariants/sawfishDepthFiles/bigwig/",
         mode: 'copy',
         pattern: "*.sawfishSV.gc_bias_corrected_depth.bw",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfishDepthFiles/bedgraph/",
         mode: 'copy',
         pattern: "*.sawfishSV.copynum.bedgraph",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)
@@ -544,12 +544,12 @@ process svdb_SawFish {
     label "low"
     conda "${params.condaEnvs.svdb}"
 
-    // No lrsStorage copy from --latestVersions runs (testing only).
+    // No lrsStorage copy with --latestVersions or --skipLrsStorage (params.lrsStorageOn, conf/germline.config).
     publishDir (
         path: "${params.lrsStorage}/structuralVariants/sawfish/", 
         mode: 'copy',
         pattern: "*.sawfishSV.hiphase.svdb.vcf*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
     
     publishDir (
         path: {"${params.outBase(meta)}/structuralVariants/"},
@@ -872,7 +872,7 @@ process trgt4_diseaseSTRs {
         path: "${params.lrsStorage}/repeatExpansions/TRGT/diseaseSTRs/",
         mode: 'copy',
         pattern: "*.sorted.vcf.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)
@@ -1020,13 +1020,13 @@ process trgt5_all_adotto {
         path: "${params.lrsStorage}/repeatExpansions/TRGT5_all/adotto_LPS/",
         mode: 'copy',
         pattern: "*.LPS.txt",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/repeatExpansions/TRGT5_all/adotto/",
         mode: 'copy',
         pattern: "*.trgt5.adotto.sorted.vcf.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/repeatExpansions/TRGT5_all/adotto/"},
@@ -1090,13 +1090,13 @@ process trgt5_all_TRexplorer {
         path: "${params.lrsStorage}/repeatExpansions/TRGT5_all/trexplorer/",
         mode: 'copy',
         pattern: "*.sorted.vcf.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/repeatExpansions/TRGT5_all/trexplorer_LPS/",
         mode: 'copy',
         pattern: "*.LPS.txt",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)
@@ -1291,13 +1291,13 @@ process str_disease_report {
         path: "${params.lrsStorage}/clinicalSummaries/germline/json/",
         mode: 'copy',
         pattern: "*.strReport.json",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/clinicalSummaries/germline/html/",
         mode: 'copy',
         pattern: "*.strReport.html",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)      // [trgt5Vcf, trgt4Vcf (or null), plots: [published plot file names]]
@@ -2104,7 +2104,7 @@ process methBatNEW_pileup {
         path: "${params.lrsStorage}/methylationNEW/5mC_pileup/",
         mode: 'copy',
         pattern: "*.5mC.bed.*",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)
@@ -2145,7 +2145,7 @@ process methBatNEW_profile_single {
         path: "${params.lrsStorage}/methylationNEW/5mC_CGI_profiles/",
         mode: 'copy',
         pattern: "*.profile.tsv",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), path(data), path(tbi)
@@ -2423,19 +2423,19 @@ process collect_germline_summary {
         path: "${params.lrsStorage}/clinicalSummaries/germline/json/",
         mode: 'copy', 
         pattern: "*.summaryGermline.json",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/clinicalSummaries/germline/yaml/",
         mode: 'copy',
         pattern: "*.summaryGermline.yaml",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/clinicalSummaries/germline/html/",
         mode: 'copy',
         pattern: "*.summaryGermline.html",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), val(data)
@@ -2569,13 +2569,13 @@ process kivvi_report {
         path: "${params.lrsStorage}/clinicalSummaries/germline/json/",
         mode: 'copy',
         pattern: "*.kivviReport.json",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: "${params.lrsStorage}/clinicalSummaries/germline/html/",
         mode: 'copy',
         pattern: "*.kivviReport.html",
-        enabled: !params.latestVersions)
+        enabled: params.lrsStorageOn)
 
     input:
     tuple val(meta), path(kivviFiles)       // <prefix>.kivvi.d4z4.* staged together (the VCF header gives the Kivvi version)
