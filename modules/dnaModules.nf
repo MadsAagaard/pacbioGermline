@@ -11,6 +11,8 @@ include { karyotypeFlag;
           pbmm2AlignScript;
           svdbQueryScript;
           pblabIndex;
+          assemblyStoreRoot;
+          assemblyStoreFolder;
           pbCallSaveAs } from './lrsFunctions.nf'
 ////////////////////////////////////////////
 /////// ------- RUN BOOKKEEPING ------- ////
@@ -116,8 +118,9 @@ process create_fofn {
     publishDir (
         path: {"${params.outBase(meta)}/documents/"}, 
         mode: 'copy', 
-        pattern: "*.fofn", 
-        overwrite: true)
+        pattern: "*.fofn",
+        overwrite: true,
+        enabled: !params.assemblyOnly)     // would replace the file list of the sample's own run
 
     input:
     tuple val(meta), path(data)   // unmapped BAMs
@@ -1434,6 +1437,8 @@ process pbCall {
 //   repeat/         asmPbCall TR report (*.tr.vcf.gz(+tbi), *.tr.spanning.bam, ...)
 //   documents/      <id>.assembly.versions.txt, *.assemblyQC.json, *.assemblyQC.callable.bed
 //   fastaContigs/   pblab.hap1/hap2.contigs.fa.gz(+fai, gzi)
+// Copy for the contig background in params.assemblyStore: assembly_store, at the end;
+// with --assemblyOnly that copy is the only output (nothing in the sample folders).
 // samtools/bgzip come from the pbmm2 env (also used for the KI-001 merge).
 //////////////////////////////////////////////////////////////////////////////
 
@@ -1445,11 +1450,13 @@ process assembly_pbhifiasm {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/fastaContigs/"},
         mode: 'copy',
-        pattern: "*.contigs.fa.gz{,.fai,.gzi}")
+        pattern: "*.contigs.fa.gz{,.fai,.gzi}",
+        enabled: !params.assemblyOnly)
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/documents/"},
         mode: 'copy',
-        pattern: "*.assembly.versions.txt")
+        pattern: "*.assembly.versions.txt",
+        enabled: !params.assemblyOnly)
 
     input:
     tuple val(meta), val(data)
@@ -1462,6 +1469,8 @@ process assembly_pbhifiasm {
     tuple val(meta),
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.contigs.fa.gz*"),
           path("${meta.id}.assembly.versions.txt"), emit: published
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.pblab.hap*.noseq.gfa.gz"), emit: graph
 
     script:
     def prefix = prefixHifi(meta)
@@ -1490,6 +1499,16 @@ process assembly_pbhifiasm {
         echo "assembly_pbhifiasm: \$h: \$(grep -c '>' \$fa) contigs" >&2
         bgzip -@ ${task.cpus} -c \$fa > \$fa.gz
         samtools faidx \$fa.gz
+
+        # The graph without its sequence (the contigs are in the FASTA): contig lines with
+        # their tags, and the read placements. LN is added where the assembler wrote none.
+        awk 'BEGIN { FS = OFS = "\\t" }
+             \$1 == "S" {
+                 len = length(\$3); \$3 = "*"; ln = 0
+                 for (i = 4; i <= NF; i++) if (\$i ~ /^LN:i:/) ln = 1
+                 if (!ln) \$0 = \$0 OFS "LN:i:" len
+             }
+             { print }' \$gfa | bgzip -@ ${task.cpus} -c > ${prefix}.pblab.\${h}.noseq.gfa.gz
     done
     """
 }
@@ -1503,7 +1522,8 @@ process assembly_contigs {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
         mode: 'copy',
-        pattern: "*.contigs.bam*")
+        pattern: "*.contigs.bam*",
+        enabled: !params.assemblyOnly)
 
     input:
     tuple val(meta), val(data)
@@ -1565,14 +1585,15 @@ process assembly_qc {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/documents/"},
         mode: 'copy',
-        pattern: "*.assemblyQC.{json,callable.bed}")
+        pattern: "*.assemblyQC.{json,callable.bed}",
+        enabled: !params.assemblyOnly)
 
     input:
     tuple val(meta), val(data)
 
     output:
     tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblyQC.json"), emit: json
-    path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblyQC.callable.bed"), emit: callable
+    tuple val(meta), path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblyQC.callable.bed"), emit: callable
 
     script:
     def prefix = prefixHifi(meta)
@@ -1656,7 +1677,7 @@ process assembly_lift {
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
         mode: 'copy',
         pattern: "*.pblab.lifted.bam*",
-        enabled: params.addAssemblyLiftedBam ? true : false)
+        enabled: params.addAssemblyLiftedBam && !params.assemblyOnly ? true : false)
 
     input:
     tuple val(meta), val(data)
@@ -1697,7 +1718,8 @@ process assembly_pbCall {
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/assembly_pblab${data.pblabRelease}_pbCall_v${data.pbCallVersion}/"},
         mode: 'copy',
-        saveAs: { fn -> pbCallSaveAs(fn, true) })
+        saveAs: { fn -> pbCallSaveAs(fn, true) },
+        enabled: !params.assemblyOnly)
 
     input:
     tuple val(meta), val(data)
@@ -1705,6 +1727,9 @@ process assembly_pbCall {
     output:
     tuple val(meta),
           path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.asmPbCall.*"), emit: pbcall
+    tuple val(meta),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.asmPbCall.vcf.gz"),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.asmPbCall.vcf.gz.tbi"), emit: vcf
 
     script:
     def prefix = prefixHifi(meta)
@@ -1733,6 +1758,80 @@ process assembly_pbCall {
         echo "assembly_pbCall: ${prefix}.asmPbCall.vcf.gz or its .tbi is missing or empty" >&2
         exit 1
     fi
+    """
+}
+
+
+// Assembly store: the only process that writes to it, after the assembly QC and the calls,
+// so a sample is stored whole or not at all. The stored files pass through as links
+// (scratch off, includeInputs) and are copied by publishDir. An assembly below the quality
+// cutoffs (assemblyQuality, lrsFunctions.nf) comes with its QC files only, for failedQC/.
+// The JSON lists what must be in the store, with sizes, so a reader can check that every
+// copy finished; family and proband are for counting one person per family.
+process assembly_store {
+    tag "$meta.id"
+    label "low"
+    scratch false
+
+    publishDir (
+        path: {assemblyStoreRoot(data.pblabRelease)},
+        mode: 'copy',
+        saveAs: { fn -> "${assemblyStoreFolder(fn, data.pbCallVersion, quality.pass)}/${fn}" })
+
+    input:
+    tuple val(meta), val(data), val(quality), path(files)   // data: hifiFofn, pblabRelease, pbCallVersion
+
+    output:
+    tuple val(meta), val(quality),
+          path("${meta.id}.${params.genomeVersion}.${params.tagHifi}.assemblySample.json"), emit: json
+    path("${meta.id}.*", includeInputs: true, emit: stored)
+
+    script:
+    def json    = { v -> groovy.json.JsonOutput.toJson(v) }
+    // samplesheet field 7 (internal reference) groups a family; 'noInfo' = single sample
+    def family  = (meta.intRef && meta.intRef.toString() != 'noInfo') ? meta.intRef.toString() : null
+    def proband = (meta.proband == 'T') ? true : (meta.proband == 'F') ? false : null
+    def listed  = [files].flatten().collect { p ->
+        "${assemblyStoreFolder(p.name, data.pbCallVersion, quality.pass)}/${p.name}".toString()
+    }.sort()
+    """
+    set -eo pipefail
+
+    hifiBytes=0
+    while read -r f || [ -n "\$f" ]; do
+        [ -n "\$f" ] || continue
+        hifiBytes=\$(( hifiBytes + \$(stat -L -c %s "\$f") ))
+    done < ${data.hifiFofn}
+
+    fileList=''
+    for f in ${listed.join(' ')}; do
+        bytes=\$(stat -L -c %s "\${f##*/}")
+        fileList="\$fileList\${fileList:+,}"\$'\\n'"    {\\"folder\\": \\"\${f%%/*}\\", \\"name\\": \\"\${f##*/}\\", \\"bytes\\": \$bytes}"
+    done
+
+    cat > ${prefixHifi(meta)}.assemblySample.json << END_JSON
+    {
+      "schema": "assemblyStore.sample/1",
+      "sample": ${json(meta.id.toString())},
+      "sex": ${json(meta.sex)},
+      "family_id": ${json(family)},
+      "proband": ${json(proband)},
+      "genome_version": ${json(params.genomeVersion.toString())},
+      "pblab_release": ${json(data.pblabRelease)},
+      "pbcall_version": ${json(data.pbCallVersion)},
+      "hifi_bam_bytes": \$hifiBytes,
+      "passed_qc": ${json(quality.pass)},
+      "hap1_n50_bp": ${json(quality.hap1N50)},
+      "hap2_n50_bp": ${json(quality.hap2N50)},
+      "diploid_callable": ${json(quality.callable)},
+      "cutoffs": {"min_n50_mb": ${json(params.assemblyMinN50Mb)}, "min_diploid_callable": ${json(params.assemblyMinCallable)}},
+      "failed_because": ${json(quality.reasons)},
+      "source": "pipeline",
+      "created": "\$(date +%Y-%m-%dT%H:%M:%S%z)",
+      "files": [\$fileList
+      ]
+    }
+    END_JSON
     """
 }
 

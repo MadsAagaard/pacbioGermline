@@ -141,7 +141,7 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --intrefOnly    [bool]: Only samples WITH an internal reference
 
 --minHifiGB     [int]:  Minimum combined HiFi uBAM size per sample, in GB.
-                            Default: 30
+                            Default: 34
 --minFailGB     [int]:  Minimum combined fail uBAM size per sample, in GB.
                             Default: 4
 --minGB         [int]:  Legacy alias; overrides --minHifiGB if given.
@@ -187,6 +187,14 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         The summary also gets the phased DeepVariant VCF to tell
                         runs of homozygosity from deletions in one-haplotype gaps.
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
+--assemblyOnly  [bool]: Run the assembly route and nothing else; see
+                        "Assembly store and assembly-only runs" below.
+--assemblyForce [bool]: With --assemblyOnly, also run samples that are already in
+                        the assembly store or failed its quality cutoffs.
+--assemblyMinN50Mb [num]: Assembly store: lowest contig N50 in Mb, both haplotypes.
+                            Default: 5
+--assemblyMinCallable [num]: Assembly store: lowest diploid callable fraction of the
+                        autosomes. Default: 0.93
 --skipMuc1Vntr  [bool]: Do not run the MUC1 VNTR frameshift screen (muc1_vntr,
                         lrsCustomTools muc1VNTR/; TEST PHASE, research use).
                         Runs with the assembly route on the HiFi + fail hiPhase
@@ -228,6 +236,55 @@ svdb/) in every run.
 
 **Note:** if any of `--skipVariants`, `--skipSV` or `--skipSTR` is set, phasing
 is disabled — HiPhase needs DeepVariant, Sawfish and TRGT output. 
+
+### Assembly store and assembly-only runs (`--assemblyOnly`)
+
+Every run with the assembly route also copies each good assembly to one shared place on
+lrsStorage, as raw material for a contig background:
+
+```
+<lrsStorage root>/<genome>/assembly/pblab<release>/
+    contigsFasta/            hap1/hap2 contigs.fa.gz (+ fai, gzi)
+    contigsBam/              hap1/hap2 contigs on the reference (+ bai)
+    asmPbCall_v<version>/    asmPbCall.vcf.gz (+ tbi)
+    assemblyQC/              assemblyQC.json, assemblyQC.callable.bed, assembly.versions.txt
+    graph/                   hap1/hap2 noseq.gfa.gz: the assembly graph without its sequence
+    sampleInfo/              <prefix>.assemblySample.json
+    failedQC/                assemblies below the cutoffs: QC files and assemblySample.json only
+```
+
+An assembly is stored when both haplotypes have a contig N50 of at least 5 Mb and at least
+93% of the autosomes are covered by exactly one contig per haplotype (diploid callable).
+The cutoffs are provisional: in 16 samples, all 12 at 19.6x or more passed and all 4 at
+11-15x failed. Change them with `--assemblyMinN50Mb` and `--assemblyMinCallable`. They
+decide only what is stored: in a full run the sample folder gets its files either way.
+
+- `sampleInfo` holds sample, sex, family (samplesheet field 7, null for `noInfo`),
+  proband, HiFi uBAM size, tool versions, the QC numbers with the cutoffs used, and every
+  stored file with its size. A sample is stored only when all its steps completed.
+- Use the samples listed in `sampleInfo`. A `failedQC` record can stay behind when the same
+  sample passes later.
+- `--project` runs write to `assembly/projects/<name>/pblab<release>/`.
+- Nothing is stored with `--latestVersions` (test runs), with `--pbCallArgs` (the calls
+  could be partial), or by a full run with the input size gate below its default
+  (validation runs).
+
+`--assemblyOnly` runs only this route (no alignment, variant calling, phasing, MUC1
+screen, summary or joint calling) and writes only to the assembly store: nothing in the
+sample folders, no mirror, no LabWare run summaries.
+
+- Needs `--samplesheet`. Reads HiFi uBAMs only, so samples without fail reads run too.
+- The size gate (`--minHifiGB`) applies with its normal default and counts the HiFi uBAMs
+  only, whereas a full run counts HiFi + fail. Samples below it are listed, not run.
+- An assembly below the cutoffs stops after its QC: no lift and no variant calling.
+- Samples already in the store for the same pblab release are left out; use
+  `--assemblyForce` to run them again (e.g. after a top-up). Samples that failed the
+  cutoffs are left out too, until their input or the cutoffs change.
+- A failed sample does not stop the others. `runInfo/<date>_<sheet>/` gets
+  `assemblyOnly.samples.txt` (what was run, left out or too small), `assemblyOnly.stored.txt`,
+  `assemblyOnly.failedQC.txt` (with the reason) and, after failures, `FAILED_TASKS.txt`.
+- Refused at launch with `--latestVersions`, `--pbCallArgs`, `--skipAssembly`,
+  `--failedReads`, `--familySS` / `--familyDir`.
 
 ### Project runs (`--project`)
 
@@ -280,6 +337,12 @@ Trio analysis with Exomiser:
 
 ```
 nextflow run MadsAagaard/pacbioGermline -r main --samplesheet /path/to/samplesheet.txt -profile slurm --hpo /path/to/hpo.txt --jointSS
+```
+
+Assemblies only, stored on lrsStorage:
+
+```
+nextflow run MadsAagaard/pacbioGermline -r main --samplesheet /path/to/samplesheet.txt -profile slurm --assemblyOnly
 ```
 
 Project run, all samples in one folder, joint-called as one project:
