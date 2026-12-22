@@ -472,17 +472,23 @@ workflow {
             .set { assemblyOnlyInput }
 
         assemblyOnlyInput
-            .map { meta, bams, stored ->
+            .map { meta, bams, stored -> tuple(meta, stored ? 'already_stored' : 'run') }
+            .mix(ubam_ss_merged_size_split.drop.map { meta, bams -> tuple(meta, 'too_small') })
+            .map { meta, status ->
                 def gb = String.format(Locale.US, '%.2f', (meta.totalsizeGB as double))
-                "${meta.id}\t${meta.nBams}\t${gb}\t${stored ? 'already_stored' : 'run'}"
+                "${meta.id}\t${meta.nBams}\t${gb}\t${status}"
             }
             .collectFile(name: 'assemblyOnly.samples.txt', newLine: true, sort: true, storeDir: infoDir,
                          seed: "sample\tbamcount\thifi_gb\tstatus")
             .subscribe { f ->
-                def rows = f.readLines().drop(1)
-                def skip = rows.findAll { it.endsWith('already_stored') }.collect { it.tokenize('\t')[0] }
-                log.info "Assembly only: ${rows.size() - skip.size()} sample(s) to run, ${skip.size()} already in the store" +
+                def rows  = f.readLines().drop(1).collect { it.tokenize('\t') }
+                def skip  = rows.findAll { it[3] == 'already_stored' }.collect { it[0] }
+                def small = rows.findAll { it[3] == 'too_small' }.collect { "${it[0]} (${it[2]} GB)" }
+                log.info "Assembly only: ${rows.count { it[3] == 'run' }} sample(s) to run, ${skip.size()} already in the store" +
                          (skip ? " (left out; --assemblyForce runs them again): ${skip.join(', ')}" : '')
+                if (small) {
+                    log.warn "Assembly only: ${small.size()} sample(s) below ${params.minHifiGBeff} GB HiFi (--minHifiGB), not run: ${small.join(', ')}"
+                }
             }
 
         create_fofn(assemblyOnlyInput

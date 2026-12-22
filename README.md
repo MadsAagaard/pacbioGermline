@@ -141,7 +141,7 @@ Default (no flag): HiFi + fail reads, aligned separately. TRGT uses both.
 --intrefOnly    [bool]: Only samples WITH an internal reference
 
 --minHifiGB     [int]:  Minimum combined HiFi uBAM size per sample, in GB.
-                            Default: 30
+                            Default: 34
 --minFailGB     [int]:  Minimum combined fail uBAM size per sample, in GB.
                             Default: 4
 --minGB         [int]:  Legacy alias; overrides --minHifiGB if given.
@@ -261,11 +261,12 @@ screen, summary or joint calling) and writes only to the assembly store: nothing
 sample folders, no mirror, no LabWare run summaries.
 
 - Needs `--samplesheet`. Reads HiFi uBAMs only, so samples without fail reads run too.
-- No size gate unless `--minHifiGB` is given.
+- The size gate (`--minHifiGB`) applies with its normal default and counts the HiFi uBAMs
+  only, whereas a full run counts HiFi + fail. Samples below it are listed, not run.
 - Samples already in the store for the same pblab release are left out; use
   `--assemblyForce` to run them again (e.g. after a top-up).
 - A failed sample does not stop the others. `runInfo/<date>_<sheet>/` gets
-  `assemblyOnly.samples.txt` (what was run or left out), `assemblyOnly.stored.txt`
+  `assemblyOnly.samples.txt` (what was run, left out or too small), `assemblyOnly.stored.txt`
   (completed) and, after failures, `FAILED_TASKS.txt`.
 - Refused at launch with `--latestVersions`, `--pbCallArgs`, `--skipAssembly`,
   `--failedReads`, `--familySS` / `--familyDir`.
