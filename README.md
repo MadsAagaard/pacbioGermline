@@ -187,6 +187,10 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         The summary also gets the phased DeepVariant VCF to tell
                         runs of homozygosity from deletions in one-haplotype gaps.
 --addAssemblyLiftedBam [bool]: Also publish the lifted read BAM (~30-45 GB).
+--assemblyOnly  [bool]: Run the assembly route and nothing else; see
+                        "Assembly store and assembly-only runs" below.
+--assemblyForce [bool]: With --assemblyOnly, also run samples that are already in
+                        the assembly store.
 --skipMuc1Vntr  [bool]: Do not run the MUC1 VNTR frameshift screen (muc1_vntr,
                         lrsCustomTools muc1VNTR/; TEST PHASE, research use).
                         Runs with the assembly route on the HiFi + fail hiPhase
@@ -228,6 +232,43 @@ svdb/) in every run.
 
 **Note:** if any of `--skipVariants`, `--skipSV` or `--skipSTR` is set, phasing
 is disabled — HiPhase needs DeepVariant, Sawfish and TRGT output. 
+
+### Assembly store and assembly-only runs (`--assemblyOnly`)
+
+Every run with the assembly route also copies each sample's assembly to one shared
+place on lrsStorage, as raw material for a contig background:
+
+```
+<lrsStorage root>/<genome>/assembly/pblab<release>/
+    contigsFasta/            hap1/hap2 contigs.fa.gz (+ fai, gzi)
+    contigsBam/              hap1/hap2 contigs on the reference (+ bai)
+    asmPbCall_v<version>/    asmPbCall.vcf.gz (+ tbi)
+    assemblyQC/              assemblyQC.json, assemblyQC.callable.bed, assembly.versions.txt
+    graph/                   hap1/hap2 noseq.gfa.gz: the assembly graph without its sequence
+    sampleInfo/              <prefix>.assemblySample.json
+```
+
+- `sampleInfo` holds sample, sex, family (samplesheet field 7, null for `noInfo`),
+  proband, HiFi uBAM size, tool versions, and every stored file with its size. It is
+  made after all the others: a sample without it is incomplete.
+- Low-coverage samples are stored too; select on `assemblyQC.json` when using them.
+- `--project` runs write to `assembly/projects/<name>/pblab<release>/`.
+- Nothing is stored with `--latestVersions` (test runs) or `--pbCallArgs` (the calls
+  could be partial).
+
+`--assemblyOnly` runs only this route (no alignment, variant calling, phasing, MUC1
+screen, summary or joint calling) and writes only to the assembly store: nothing in the
+sample folders, no mirror, no LabWare run summaries.
+
+- Needs `--samplesheet`. Reads HiFi uBAMs only, so samples without fail reads run too.
+- No size gate unless `--minHifiGB` is given.
+- Samples already in the store for the same pblab release are left out; use
+  `--assemblyForce` to run them again (e.g. after a top-up).
+- A failed sample does not stop the others. `runInfo/<date>_<sheet>/` gets
+  `assemblyOnly.samples.txt` (what was run or left out), `assemblyOnly.stored.txt`
+  (completed) and, after failures, `FAILED_TASKS.txt`.
+- Refused at launch with `--latestVersions`, `--pbCallArgs`, `--skipAssembly`,
+  `--failedReads`, `--familySS` / `--familyDir`.
 
 ### Project runs (`--project`)
 
@@ -280,6 +321,12 @@ Trio analysis with Exomiser:
 
 ```
 nextflow run MadsAagaard/pacbioGermline -r main --samplesheet /path/to/samplesheet.txt -profile slurm --hpo /path/to/hpo.txt --jointSS
+```
+
+Assemblies only, stored on lrsStorage:
+
+```
+nextflow run MadsAagaard/pacbioGermline -r main --samplesheet /path/to/samplesheet.txt -profile slurm --assemblyOnly
 ```
 
 Project run, all samples in one folder, joint-called as one project:

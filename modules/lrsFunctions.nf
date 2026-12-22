@@ -117,6 +117,28 @@ def pblabIndex(fasta, kind) {
 
 
 /*
+ * Assembly store (params.assemblyStore, conf/germline.config section 2c): one folder per
+ * pblab release, one subfolder per file type. Contigs do not depend on the pbCall
+ * version, so only the VCF folder carries it.
+ *   contigsFasta/            <prefix>.pblab.hap1/hap2.contigs.fa.gz (+fai, gzi)
+ *   contigsBam/              <prefix>.pblab.hap1/hap2.contigs.bam (+bai)
+ *   asmPbCall_v<version>/    <prefix>.asmPbCall.vcf.gz (+tbi)
+ *   assemblyQC/              <prefix>.assemblyQC.json, .assemblyQC.callable.bed, <id>.assembly.versions.txt
+ *   graph/                   <prefix>.pblab.hap1/hap2.noseq.gfa.gz
+ *   sampleInfo/              <prefix>.assemblySample.json (made after all the others)
+ */
+def assemblyStoreDir(data, type) {
+    return "${params.assemblyStore}/pblab${data.pblabRelease}/${type}/"
+}
+
+
+/** The sample's sampleInfo JSON in the assembly store: present = the sample was completed. */
+def assemblySampleInfo(meta) {
+    return "${assemblyStoreDir([pblabRelease: pblabRelease(params.pblabDir)], 'sampleInfo')}${prefixHifi(meta)}.assemblySample.json"
+}
+
+
+/*
  * publishDir saveAs for pbCall / asmPbCall output (newToolsTest/pbCall_v<version>/
  * and newToolsTest/assembly_pblab<release>_pbCall_v<version>/):
  *   *.png                         -> plots/   (the per-chromosome plots)

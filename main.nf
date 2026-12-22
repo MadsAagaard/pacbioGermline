@@ -3,7 +3,7 @@ nextflow.enable.dsl = 2
 
 import java.util.Locale
 
-include { pbCallVersion; pblabRelease; pblabIndex } from './modules/lrsFunctions.nf'
+include { pbCallVersion; pblabRelease; pblabIndex; assemblySampleInfo } from './modules/lrsFunctions.nf'
 
 /*
  * =============================================================================
@@ -18,19 +18,23 @@ def runID        = "${runDate}.${runUser}"
 
 // pbCall (TEST PHASE, default on): params.pbCallBin is read unless both --skipPbCall
 // and --skipAssembly are given.
-def runPbCall  = !params.skipPbCall
+def runPbCall  = !params.skipPbCall && !params.assemblyOnly
 def pbCallText = runPbCall
     ? "on (v${pbCallVersion(params.pbCallBin) ?: '?'})"
-    : 'off (--skipPbCall)'
+    : params.assemblyOnly ? 'off (--assemblyOnly)' : 'off (--skipPbCall)'
 
 // Assembly route (TEST PHASE, default on): params.pblabDir is read unless --skipAssembly is given.
 def runAssembly  = !params.skipAssembly
 def assemblyText = runAssembly
     ? "on (pblab ${pblabRelease(params.pblabDir) ?: '?'}, pbCall v${pbCallVersion(params.pbCallBin) ?: '?'}" +
-      (params.addAssemblyLiftedBam ? ', lifted BAM published)' : ')')
+      (params.addAssemblyLiftedBam && !params.assemblyOnly ? ', lifted BAM published)' : ')')
     : 'off (--skipAssembly)'
+def assemblyStoreText = !runAssembly            ? 'off (--skipAssembly)'
+                      : !params.assemblyStoreOn ? "off (${params.latestVersions ? '--latestVersions' : '--pbCallArgs'})"
+                      :                           params.assemblyStore
 
-def readModeText = params.failedReads ? 'fail reads only'
+def readModeText = params.assemblyOnly ? 'HiFi only (--assemblyOnly)'
+                 : params.failedReads ? 'fail reads only'
                  : params.hifiReads   ? 'HiFi only (TRGT runs without --fail-reads)'
                  : 'HiFi + fail reads, aligned separately'
 
@@ -38,6 +42,7 @@ log.info """\
 ======================================================
 Clinical Genetics Vejle: PacBio LRS v4
 ======================================================
+Run mode      : ${params.assemblyOnly ? 'ASSEMBLY ONLY (output only in the assembly store)' : 'full pipeline'}
 Genome        : ${params.genome}
 GenomeDir     : ${params.refFilesDir}
 Read mode     : ${readModeText}
@@ -59,6 +64,7 @@ lrsCustomTools: ${params.lrsCustomToolsBase}
 min HiFi GB   : ${params.minHifiGBeff}
 pbCall        : ${pbCallText}
 Assembly      : ${assemblyText}
+Assembly store: ${assemblyStoreText}
 """
 
 
@@ -85,6 +91,29 @@ if (params.aligned) {
     USER INPUT ERROR: --aligned is no longer supported.
     Run add-on analyses from existing alignments with a standalone script.
     """.stripIndent()
+}
+
+// --assemblyOnly: the assembly route alone, stored in params.assemblyStore. Refuse
+// combinations that would leave nothing to run or nothing stored.
+if (params.assemblyOnly) {
+    def refused = [
+        [params.latestVersions, "--latestVersions runs store nothing in lrsStorage. The switch does not change " +
+                                "the assembly tools, so run without it."],
+        [params.pbCallArgs,     "--pbCallArgs can make the calls partial (e.g. --regions), so nothing would be stored."],
+        [params.skipAssembly,   "--skipAssembly leaves nothing to run."],
+        [params.failedReads,    "--failedReads: the assembly uses HiFi reads."],
+        [params.familySS || params.familyDir, "--familySS / --familyDir re-runs have no reads to assemble."],
+        [!params.samplesheet,   "a samplesheet (--samplesheet) is required: the assembly calls need the sex."]
+    ].findAll { it[0] }.collect { it[1] }
+    if (refused) {
+        exit 1, "USER INPUT ERROR: --assemblyOnly cannot run like this:\n  - ${refused.join('\n  - ')}"
+    }
+    if (params.jointCall || params.hpo || params.addAssemblyLiftedBam) {
+        log.warn "--jointCall, --hpo and --addAssemblyLiftedBam are ignored with --assemblyOnly."
+    }
+}
+else if (params.assemblyForce) {
+    log.warn "--assemblyForce is ignored without --assemblyOnly."
 }
 
 // --pbCall and --addAssembly are gone: both run by default.
@@ -410,6 +439,7 @@ include {
         symlinks_ubam_dropped;
         hiPhaseTwoAln;
         muc1_vntr;
+        create_fofn;
         } from './modules/dnaModules.nf'
 
 include { PREPROCESS }            from './subworkflows/PREPROCESS.nf'
@@ -425,6 +455,48 @@ include { FAMILY_ANALYSIS_ENTRY } from './subworkflows/FAMILY_ANALYSIS.nf'
 ///////////////////////////////////////////////////
 
 workflow {
+
+    // --assemblyOnly: uBAMs -> ASSEMBLY -> assembly store, then stop. No sample folder, no
+    // mirror and no LabWare run summaries. Samples already in the store (same pblab
+    // release) are left out unless --assemblyForce is given.
+    if (params.assemblyOnly) {
+        def infoDir = file("${params.outputDirBase}/runInfo/${params.dateStamp}_${params.ssBase}")
+        // Lists of an earlier launch today: onComplete must only see this launch.
+        file("${infoDir}/assemblyOnly.samples.txt").delete()
+        file("${infoDir}/assemblyOnly.stored.txt").delete()
+
+        finalUbamInput
+            .map { meta, bams ->
+                tuple(meta, bams, !params.assemblyForce && file(assemblySampleInfo(meta)).exists())
+            }
+            .set { assemblyOnlyInput }
+
+        assemblyOnlyInput
+            .map { meta, bams, stored ->
+                def gb = String.format(Locale.US, '%.2f', (meta.totalsizeGB as double))
+                "${meta.id}\t${meta.nBams}\t${gb}\t${stored ? 'already_stored' : 'run'}"
+            }
+            .collectFile(name: 'assemblyOnly.samples.txt', newLine: true, sort: true, storeDir: infoDir,
+                         seed: "sample\tbamcount\thifi_gb\tstatus")
+            .subscribe { f ->
+                def rows = f.readLines().drop(1)
+                def skip = rows.findAll { it.endsWith('already_stored') }.collect { it.tokenize('\t')[0] }
+                log.info "Assembly only: ${rows.size() - skip.size()} sample(s) to run, ${skip.size()} already in the store" +
+                         (skip ? " (left out; --assemblyForce runs them again): ${skip.join(', ')}" : '')
+            }
+
+        create_fofn(assemblyOnlyInput
+            .filter { meta, bams, stored -> !stored }
+            .map    { meta, bams, stored -> tuple(meta, bams) })
+
+        ASSEMBLY(create_fofn.out.hifiReads)
+
+        ASSEMBLY.out.sampleInfo
+            .map { meta, json -> meta.id }
+            .collectFile(name: 'assemblyOnly.stored.txt', newLine: true, sort: true, storeDir: infoDir)
+        return
+    }
+
     // Record this run's own sample output folders. onComplete mirrors only
     // these, never the whole tree, so output of other runs (still running, or
     // failed) is not exposed in the shared patient area.
@@ -587,7 +659,8 @@ workflow.onComplete {
     def failedByProcess  = [:]
     def testFailedByProc = [:]
     try {
-        def testPhase = (params.testPhaseProcesses ?: []) as List
+        // --assemblyOnly: the assembly route is the whole run, so its failures count.
+        def testPhase = (params.assemblyOnly ? [] : (params.testPhaseProcesses ?: [])) as List
         workflow.stats.processes.findAll { it.ignored > 0 }.each { rec ->
             def simpleName = rec.name.toString().tokenize(':').last()
             if (simpleName in testPhase) testFailedByProc[rec.name] = rec.ignored
@@ -644,6 +717,22 @@ workflow.onComplete {
         catch (Exception e) {
             log.warn "Could not write FAILED_TASKS.txt: ${e.message}"
         }
+    }
+
+    // ---- assembly-only run: no sample folder was written, so nothing to mirror ---
+    if (params.assemblyOnly) {
+        def ids = { name, keep ->
+            def f = file("${params.outputDirBase}/runInfo/${params.dateStamp}_${params.ssBase}/${name}")
+            f.exists() ? f.readLines().findAll(keep).collect { it.tokenize('\t')[0] } : []
+        }
+        def toRun   = ids('assemblyOnly.samples.txt') { it.endsWith('\trun') }
+        def stored  = ids('assemblyOnly.stored.txt')  { it.trim() }
+        def missing = toRun - stored
+        log.info "Assembly only: ${stored.size()} of ${toRun.size()} sample(s) stored in ${params.assemblyStore}"
+        if (missing) {
+            log.warn "*** NOT complete in the assembly store: ${missing.join(', ')} ***"
+        }
+        return
     }
 
     // ---- symlink maintenance ------------------------------------------------
