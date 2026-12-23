@@ -212,7 +212,8 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         muc1VNTR/<prefix>.muc1VNTR.hap.fa, plus the IGV bundle
                         muc1VNTR/<prefix>.muc1VNTR.igv/ (open session.xml in IGV
                         desktop; the same view is in summary section 09; needs
-                        muc1_lr >= 1.1.0). Needs the conda env
+                        muc1_lr >= 1.1.0). The JSON is also copied to lrsStorage
+                        (clinicalSummaries/germline/json/). Needs the conda env
                         params.condaEnvs.muc1lr. A failure does not stop the run.
 
 ### Tool versions (TEST PHASE)

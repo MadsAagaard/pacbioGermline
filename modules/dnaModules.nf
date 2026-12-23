@@ -1616,6 +1616,7 @@ process assembly_qc {
 // MUC1 coding-VNTR frameshift screen (TEST PHASE, research use; lrsCustomTools muc1VNTR/).
 // HiFi (+ fail) hiPhase BAMs and both haplotypes' contigs on the reference; the script reads
 // the MUC1 region only. Card + JSON in customReports/, haplotype VNTR FASTA in customReports/muc1VNTR/.
+// The JSON is also copied to lrsStorage, next to the STR, Kivvi and summary JSONs.
 process muc1_vntr {
     tag "$meta.id"
     label "low"
@@ -1630,6 +1631,12 @@ process muc1_vntr {
         path: {"${params.outBase(meta)}/newToolsTest/customReports/json/"},
         mode: 'copy',
         pattern: "*.muc1VNTR.json")
+
+    publishDir (
+        path: "${params.lrsStorage}/clinicalSummaries/germline/json/",
+        mode: 'copy',
+        pattern: "*.muc1VNTR.json",
+        enabled: params.lrsStorageOn)
 
     publishDir (
         path: {"${params.outBase(meta)}/newToolsTest/customReports/muc1VNTR/"},
