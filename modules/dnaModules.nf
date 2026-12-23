@@ -2474,7 +2474,7 @@ process collect_germline_summary {
         --mosdepth-region-dist ${data.mosDist} \
         --bcftools-stats      ${data.bcfStats} \
         --filter-counts       ${data.bcfFilters} \
-        --whatshap-stats      ${data.whatsHap} \
+        --whatshap-stats      ${data.whatshap} \
         --paraphase-json      ${data.paraphase_json} \
         --methbat-imprinting  ${data.icReport} \
         --sawfish-copynum     ${data.sawfishCopynum} \
