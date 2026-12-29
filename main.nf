@@ -545,10 +545,14 @@ workflow {
     // PRE_PHASING; output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/.
     def assemblyQc_ch      = Channel.empty()
     def assemblyContigs_ch = Channel.empty()
+    def assemblySeq_ch     = Channel.empty()      // tuple(meta, [hap1/hap2 contigs BAM], [hap1/hap2 contigs FASTA]) for complex_sv
     if (!params.skipAssembly) {
         ASSEMBLY(PREPROCESS.out.hifiFofn)
         assemblyQc_ch      = ASSEMBLY.out.asmQc
         assemblyContigs_ch = ASSEMBLY.out.contigs
+        assemblySeq_ch     = ASSEMBLY.out.contigs
+            .join(ASSEMBLY.out.contigFasta)
+            .map { meta, bams, bais, fastas -> tuple(meta, [bams].flatten().sort(false) { it.name }, fastas) }
     }
 
     hiPhaseTwoAln(PRE_PHASING.out.hiphaseInput)
@@ -600,7 +604,8 @@ workflow {
         PRE_PHASING.out.nanoStat,
         assemblyQc_ch,
         PRE_PHASING.out.strReport,
-        muc1Json_ch
+        muc1Json_ch,
+        assemblySeq_ch
     )
 
     if (params.hpo) {

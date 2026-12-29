@@ -26,7 +26,8 @@ There is no merged all-reads alignment and no `extracthifi` step.
 - Alignment (pbmm2)
 - Small variants (DeepVariant)
 - Structural variants (Sawfish)
-- Complex SV visualisation (SVTopo)
+- Complex SV visualisation (SVTopo; TEST PHASE: complex SV report with single reads and dot plots against the
+  sample's own assembly, lrsCustomTools `viz/complex_sv.py`, in `newToolsTest/customReports/<prefix>.complexSV.html`)
 - In-house allele frequency annotation of SVs (SVDB)
 - Repeat expansions (TRGT v4 + v5; disease loci and genome-wide adotto catalog)
 - Repeat contraction (Kivvi 1.0; TEST PHASE: Kivvi 1.1 + D4Z4 / FSHD report in `newToolsTest/`, also section 08 of the germline DNA summary)
@@ -215,6 +216,17 @@ on the reference through the contigs (pbalign), then runs pbCall --asm-bam.
                         muc1_lr >= 1.1.0). The JSON is also copied to lrsStorage
                         (clinicalSummaries/germline/json/). Needs the conda env
                         params.condaEnvs.muc1lr. A failure does not stop the run.
+
+### Complex SV report (TEST PHASE, default on)
+Next to SVTopo. Draws complex SVs as letter segments from the SVDB-annotated sawfish calls,
+with the reads that show the order and, when the assembly route ran, a dot plot of hg38
+against the sample's contigs. Output in newToolsTest/customReports/:
+<prefix>.complexSV.html, json/<prefix>.complexSV.json and complexSV/ (events.tsv = the
+events, dropped.tsv = every call that was not used, with the reason). A failure does not
+stop the run.
+--skipComplexSv [bool]: Do not make the complex SV report
+--complexSvArgs [str]:  Extra complex_sv.py arguments, e.g. "--max-frq 0.01" or
+                        "--region chr2:81290000-81372000" (draw it whatever the rules say)
 
 ### Tool versions (TEST PHASE)
 --latestVersions [bool]: Newer tool versions where a test env exists; output
