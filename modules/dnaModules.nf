@@ -2554,6 +2554,57 @@ process germline_circos {
 }
 
 
+// Complex SV report (TEST PHASE, next to SVTopo; lrsCustomTools viz/complex_sv.py): letter segments,
+// single reads and, with the assembly, a dot plot of hg38 against the sample's contigs. Starts from the
+// SVDB-annotated sawfish calls. Without contigs (--skipAssembly or a failed assembly) the report has no
+// dot plots. python3 + pysam: the whatshap env.
+process complex_sv {
+    label "low"
+    tag "$meta.id"
+    conda "${params.condaEnvs.whatshap}"
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/"},
+        mode: 'copy',
+        pattern: "*.complexSV.html")
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/json/"},
+        mode: 'copy',
+        pattern: "*.complexSV.json")
+
+    publishDir (
+        path: {"${params.outBase(meta)}/newToolsTest/customReports/complexSV/"},
+        mode: 'copy',
+        pattern: "*.complexSV.{events,dropped}.tsv")
+
+    input:
+    tuple val(meta), val(data)      // data: bam, svdbVcf, sawfishReads, contigBams + contigFastas (hap1, hap2; null without assembly)
+
+    output:
+    tuple val(meta), path("*.complexSV.html"),        emit: html
+    tuple val(meta), path("*.complexSV.json"),        emit: json
+    tuple val(meta), path("*.complexSV.events.tsv"),  emit: events
+    tuple val(meta), path("*.complexSV.dropped.tsv"), emit: dropped
+
+    script:
+    def prefix   = prefixHifi(meta)
+    def hg38     = params.genome == "hg38" ? "--genes ${params.gencodeV49Gtf} --segdups ${params.assemblyQcSegdups} --exclude-regions ${params.sawfishExcludeRegions}" : ""
+    def assembly = data.contigBams ? "--contig-bam ${data.contigBams.join(' ')} --contig-fasta ${data.contigFastas.join(' ')} --reference ${params.genomeFasta}" : ""
+    """
+    python3 ${params.complexSvPy} \
+        --sample ${meta.id} \
+        --vcf ${data.svdbVcf} \
+        --bam ${data.bam} \
+        --supporting-reads ${data.sawfishReads} \
+        ${hg38} \
+        ${assembly} \
+        ${params.complexSvArgs ?: ''} \
+        --out ${prefix}.complexSV
+    """
+}
+
+
 // TEST PHASE: D4Z4 / FSHD report (JSON + HTML) from the Kivvi 1.1 output.
 // lrsCustomTools summaryScripts/kivvi/. Placeholder thresholds until
 // params.kivviReportThresholds points at an approved file (the report says so).

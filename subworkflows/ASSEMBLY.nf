@@ -10,6 +10,7 @@ nextflow.enable.dsl = 2
  *     -> pbCall --asm-bam on the lifted reads
  *   contigs on the reference -> assembly_qc (report section 06 of the germline summary)
  *   contigs on the reference -> emitted for muc1_vntr (main.nf, joined with the hiPhase BAMs)
+ *   contigs on the reference + contig FASTA -> emitted for complex_sv (POST_PHASING, dot plots)
  *
  * Runs next to PRE_PHASING on the same reads and feeds nothing downstream.
  * Output only in newToolsTest/assembly_pblab<release>_pbCall_v<version>/,
@@ -136,5 +137,8 @@ workflow ASSEMBLY {
     asmPbCall = assembly_pbCall.out.pbcall
     asmQc     = assembly_qc.out.json        // tuple(meta, <prefix>.assemblyQC.json)
     contigs   = assembly_contigs.out.published  // tuple(meta, [hap1/hap2 contigs BAM], [.bai]) for muc1_vntr
+    contigFasta = assembly_pbhifiasm.out.published.map { meta, files, versions ->      // tuple(meta, [hap1, hap2 contigs.fa.gz], .fai and .gzi next to them) for complex_sv
+        tuple(meta, [files].flatten().findAll { it.name.endsWith('.contigs.fa.gz') }.sort(false) { it.name })
+    }
     stored    = stored_ch                   // tuple(meta, quality, <prefix>.assemblySample.json); empty when the store is off
 }

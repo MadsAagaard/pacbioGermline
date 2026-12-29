@@ -27,6 +27,7 @@ include {
         svdb_SawFish_shadow;
         collect_germline_summary;
         germline_circos;
+        complex_sv;
         } from "../modules/dnaModules.nf"
 
 
@@ -43,6 +44,7 @@ workflow POST_PHASING {
     assemblyQc                // tuple(meta, assemblyQC.json); empty with --skipAssembly (summary section 06)
     strReport                 // tuple(meta, strReport.json); empty with --skipSTR / --skipStrReport (summary section 07)
     muc1Vntr                  // tuple(meta, muc1VNTR.json); empty with --skipAssembly / --skipMuc1Vntr (summary section 09)
+    assemblySeq               // tuple(meta, [hap1/hap2 contigs BAM], [hap1/hap2 contigs FASTA]); empty with --skipAssembly (complex_sv)
 
     main:
 
@@ -189,6 +191,24 @@ workflow POST_PHASING {
         .set { germline_circos_inputs_ch }
 
         germline_circos(germline_circos_inputs_ch)
+    }
+
+    //------ complex SV report (TEST PHASE, next to SVTopo) ----------------------------------------
+    // Remainder join on meta.id as for the summary: a sample without contigs (--skipAssembly or a
+    // failed assembly) gets the report without dot plots. A failed task is ignored
+    // (conf/germline.config section 8) and shows as a missing *.complexSV.html.
+    if (!params.skipComplexSv) {
+        phasedAll
+        .join(svdb_SawFish.out.svdb_vcf.map { meta, vcf, tbi -> tuple(meta, vcf) })
+        .map { meta, data, svdbVcf ->
+            tuple(meta.id, meta, [bam: data.bam, svdbVcf: svdbVcf, sawfishReads: data.sawfish_reads])
+        }
+        .join(assemblySeq.map { meta, bams, fastas -> tuple(meta.id, [contigBams: bams, contigFastas: fastas]) }, remainder: true)
+        .filter { row -> row[1] instanceof Map }        // right-only rows are [id, null, map]
+        .map { row -> tuple(row[1], row[2] + (row[3] ?: [:])) }
+        .set { complex_sv_inputs_ch }
+
+        complex_sv(complex_sv_inputs_ch)
     }
 
 
