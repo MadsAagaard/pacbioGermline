@@ -269,6 +269,12 @@ def prefixCaseHifi(meta) { "${meta.caseID}.${params.genomeVersion}.${params.tagH
  * Group lines are logged to .command.err. Same logic as pacbioSomatic
  * pbmm2_align_mergedData (PR #10).
  *
+ * set -eo pipefail: the slurm profile runs tasks with bash -l, without -e, so a
+ * crashed pbmm2 was skipped and the task could end with exit 0. Now the task
+ * stops at the first failing command with that command's exit code, which
+ * lrsErrorStrategy needs to retry crashes (134, 137, 139, ...). The @HD line is
+ * read with "|| true" on purpose: a BAM without a readable @HD goes to group NO_HD.
+ *
  *   fofn     staged fofn (path input)
  *   sample   value for pbmm2 --sample (overrides SM in every read group)
  *   outBam   output BAM name; the index is written as <outBam>.bai
@@ -280,6 +286,8 @@ def prefixCaseHifi(meta) { "${meta.caseID}.${params.genomeVersion}.${params.tagH
  */
 def pbmm2AlignScript(fofn, sample, outBam, cpus, procName) {
     """
+    set -eo pipefail
+
     while read -r f || [ -n "\$f" ]; do
         [ -n "\$f" ] || continue
         hd=\$( { gzip -dc "\$f" 2>/dev/null || true; } | head -c 65536 | tr '\\t' ' ' | grep -ao '@HD[ -~]*' | head -1 || true )
